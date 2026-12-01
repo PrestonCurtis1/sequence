@@ -89,6 +89,15 @@ export function createGame({
 }
 
 export function addPlayer(game, name) {
+  return addSeatPlayer(game, name, false);
+}
+
+export function addAiPlayer(game) {
+  const aiCount = game.players.filter((player) => player?.isAi).length;
+  return addSeatPlayer(game, `AI ${aiCount + 1}`, true);
+}
+
+function addSeatPlayer(game, name, isAi) {
   if (game.status !== "waiting") throw new Error("This game has already started.");
   const seat = game.players.findIndex((player) => player === null);
   if (seat < 0) throw new Error("This room is full.");
@@ -98,6 +107,7 @@ export function addPlayer(game, name) {
     seat,
     team: seat % game.teamCount,
     connected: false,
+    isAi,
   };
 
   if (game.players.every(Boolean)) startGame(game);
@@ -140,6 +150,7 @@ export function getClientState(game, seat) {
             seat: player.seat,
             team: player.team,
             connected: player.connected,
+            isAi: player.isAi,
           }
         : null,
     ),
@@ -287,4 +298,82 @@ export function discardDeadCard(game, seat, cardId) {
   const card = getActiveCard(game, seat, cardId);
   if (!isDeadCard(game, card)) throw new Error("Only a dead card can be discarded.");
   finishAction(game, seat, card);
+}
+
+function getTeamPotential(game, team) {
+  const weights = [0, 1, 5, 25, 200, 1000];
+  let potential = 0;
+  for (let row = 0; row < BOARD_SIZE; row += 1) {
+    for (let col = 0; col < BOARD_SIZE; col += 1) {
+      for (const [dr, dc] of DIRECTIONS) {
+        const endRow = row + dr * 4;
+        const endCol = col + dc * 4;
+        if (
+          endRow < 0 ||
+          endRow >= BOARD_SIZE ||
+          endCol < 0 ||
+          endCol >= BOARD_SIZE
+        ) {
+          continue;
+        }
+
+        let friendly = 0;
+        let blocked = false;
+        for (let step = 0; step < 5; step += 1) {
+          const cell = getCell(game, row + dr * step, col + dc * step);
+          if (cell.free || cell.owner === team) friendly += 1;
+          else if (cell.owner !== null) blocked = true;
+        }
+        if (!blocked) potential += weights[friendly];
+      }
+    }
+  }
+  return potential;
+}
+
+function evaluateBoard(game, team) {
+  let score = getTeamPotential(game, team);
+  for (let opponent = 0; opponent < game.teamCount; opponent += 1) {
+    if (opponent !== team) score -= getTeamPotential(game, opponent) * 0.8;
+  }
+  return score;
+}
+
+export function chooseAiAction(game) {
+  if (game.status !== "playing") throw new Error("This game is not active.");
+  const seat = game.currentPlayer;
+  if (!game.players[seat]?.isAi) throw new Error("It is not an AI player's turn.");
+  const team = game.players[seat].team;
+  let bestMove = null;
+  let bestScore = -Infinity;
+  const tiedMoves = [];
+
+  for (const card of game.hands[seat]) {
+    for (const cell of game.board) {
+      if (!isLegalTarget(game, card, team, cell)) continue;
+      const previousOwner = cell.owner;
+      cell.owner =
+        card.rank === "J" && (card.suit === "♥" || card.suit === "♠")
+          ? null
+          : team;
+      const wins = getSequenceCount(game, team) >= game.targetSequences;
+      const score = wins ? 1_000_000 : evaluateBoard(game, team);
+      cell.owner = previousOwner;
+      const move = { type: "playCard", cardId: card.id, row: cell.row, col: cell.col };
+      if (score > bestScore) {
+        bestScore = score;
+        tiedMoves.length = 0;
+        tiedMoves.push(move);
+      } else if (score === bestScore) {
+        tiedMoves.push(move);
+      }
+    }
+  }
+
+  if (tiedMoves.length > 0) {
+    return tiedMoves[Math.floor(Math.random() * tiedMoves.length)];
+  }
+  const deadCard = game.hands[seat].find((card) => isDeadCard(game, card));
+  if (deadCard) return { type: "discardDeadCard", cardId: deadCard.id };
+  return { type: "skip" };
 }

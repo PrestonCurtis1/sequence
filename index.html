@@ -65,8 +65,8 @@
 
           <div class="hand-heading">
             <div>
-              <span class="eyebrow">YOUR HAND</span>
-              <span class="hand-caption">Select one to play</span>
+              <span class="eyebrow" id="hand-title">YOUR HAND</span>
+              <span class="hand-caption" id="hand-caption">Select one to play</span>
             </div>
             <span class="hand-count" id="hand-count">—</span>
           </div>
@@ -128,6 +128,21 @@
             <option value="3">3 players</option>
             <option value="4">4 players</option>
           </select>
+
+          <label for="ai-player-count-input">AI / NPC players</label>
+          <select id="ai-player-count-input">
+            <option value="0" selected>No AI players</option>
+            <option value="1">1 AI player</option>
+            <option value="2">2 AI players</option>
+            <option value="3">3 AI players</option>
+            <option value="4">4 AI players</option>
+            <option value="5">5 AI players</option>
+          </select>
+          <p class="ai-player-note">AI players take seats in your room. People can join any seats left open.</p>
+          <button class="secondary-button watch-ai-button" id="watch-ai-round-button" type="button">
+            Watch a full AI-only round
+          </button>
+          <p class="ai-player-note">This fills every seat with AI players while you spectate.</p>
 
           <label class="countdown-toggle" for="countdown-enabled-input">
             <input id="countdown-enabled-input" type="checkbox" />

@@ -641,6 +641,22 @@ h1 span {
   justify-self: center;
 }
 
+.watch-ai-button {
+  width: 100%;
+}
+
+.spectator-hand-note {
+  grid-column: 1 / -1;
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 14px;
+  color: var(--muted);
+  background: var(--paper);
+  font-size: 11px;
+  text-align: center;
+}
+
 .room-settings {
   display: grid;
   gap: 8px;
@@ -663,6 +679,13 @@ h1 span {
   background: #fff;
   font: inherit;
   font-size: 12px;
+}
+
+.ai-player-note {
+  margin: -4px 0 2px;
+  color: #78827b;
+  font-size: 10px;
+  line-height: 1.5;
 }
 
 .countdown-toggle {
@@ -944,6 +967,7 @@ body[data-theme="dark"] .modal .eyebrow {
 body[data-theme="dark"] .modal-copy,
 body[data-theme="dark"] .preferences-fields label,
 body[data-theme="dark"] .room-settings > label,
+body[data-theme="dark"] .ai-player-note,
 body[data-theme="dark"] .countdown-length > label,
 body[data-theme="dark"] .player-name-field label,
 body[data-theme="dark"] .join-room-form label,

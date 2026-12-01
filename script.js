@@ -51,8 +51,10 @@ const roomPlayerList = document.querySelector("#room-player-list");
 const lobbyError = document.querySelector("#lobby-error");
 const createRoomButton = document.querySelector("#create-room-button");
 const confirmCreateRoomButton = document.querySelector("#confirm-create-room-button");
+const watchAiRoundButton = document.querySelector("#watch-ai-round-button");
 const teamCountInput = document.querySelector("#team-count-input");
 const playersPerTeamInput = document.querySelector("#players-per-team-input");
+const aiPlayerCountInput = document.querySelector("#ai-player-count-input");
 const countdownEnabledInput = document.querySelector("#countdown-enabled-input");
 const countdownSecondsInput = document.querySelector("#countdown-seconds-input");
 const settingsBackButton = document.querySelector("#settings-back-button");
@@ -105,6 +107,18 @@ function loadPreferences() {
   } catch {
     preferenceStorageAvailable = false;
     return { ...DEFAULT_PREFERENCES };
+  }
+}
+
+function updateAiPlayerOptions() {
+  const capacity =
+    Number(teamCountInput.value) * Number(playersPerTeamInput.value);
+  const maxAiPlayers = Math.min(5, capacity - 1);
+  for (const option of aiPlayerCountInput.options) {
+    option.disabled = Number(option.value) > maxAiPlayers;
+  }
+  if (Number(aiPlayerCountInput.value) > maxAiPlayers) {
+    aiPlayerCountInput.value = String(maxAiPlayers);
   }
 }
 
@@ -303,6 +317,15 @@ function renderBoard() {
 
 function renderHand() {
   handElement.replaceChildren();
+  if (playerSeat === null) {
+    const note = document.createElement("p");
+    note.className = "spectator-hand-note";
+    note.textContent = "Players' hands stay private while you watch.";
+    handElement.append(note);
+    discardButton.hidden = true;
+    return;
+  }
+
   if (
     selectedCardId !== null &&
     !gameState.hand.some((card) => card.id === selectedCardId)
@@ -337,6 +360,7 @@ function renderStatus() {
   const team = TEAMS[activePlayer.team];
   const sequenceCount = getSequenceCount(activePlayer.team);
   const targetSequences = gameState.targetSequences;
+  const isSpectator = playerSeat === null;
   document.querySelector("#current-player").textContent = activePlayer.name;
   document.querySelector("#current-team").textContent = team.name.toUpperCase();
   document.querySelector("#current-team").className =
@@ -345,7 +369,13 @@ function renderStatus() {
   document.querySelector("#sequence-score").innerHTML =
     `${sequenceCount} <span>/ ${targetSequences}</span>`;
   document.querySelector("#score-fill").style.width = `${sequenceCount / targetSequences * 100}%`;
-  document.querySelector("#hand-count").textContent = `${gameState.hand.length} ${gameState.hand.length === 1 ? "card" : "cards"}`;
+  document.querySelector("#hand-title").textContent = isSpectator ? "AI ROUND" : "YOUR HAND";
+  document.querySelector("#hand-caption").textContent = isSpectator
+    ? "All players are AI"
+    : "Select one to play";
+  document.querySelector("#hand-count").textContent = isSpectator
+    ? "Spectating"
+    : `${gameState.hand.length} ${gameState.hand.length === 1 ? "card" : "cards"}`;
   document.querySelector("#deck-count").textContent = `${gameState.deckCount} cards left`;
   teamLegend.replaceChildren();
   for (let index = 0; index < gameState.teamCount; index += 1) {
@@ -360,15 +390,20 @@ function renderStatus() {
     `${gameState.teamCount} teams of ${gameState.playersPerTeam}. Connect five chips; ${targetSequences === 1 ? "one sequence wins" : "two sequences win"}.`;
   footerSettings.textContent = `${gameState.playerCount} players · ${gameState.teamCount} teams of ${gameState.playersPerTeam}`;
   rulesCopy.textContent = `Five in a row makes a Sequence. ${targetSequences} ${targetSequences === 1 ? "sequence wins" : "sequences win"}. Corners are wild. Two-eyed Jacks place a chip anywhere; one-eyed Jacks remove an opponent team's chip.`;
-  turnNote.textContent =
-    `Each player sees only their own hand. Share the room code with ${gameState.playerCount - 1} other ${gameState.playerCount === 2 ? "player" : "players"}.`;
+  turnNote.textContent = isSpectator
+    ? "You're watching an AI-only round. Each team plays automatically."
+    : gameState.players.some((player) => player.isAi)
+      ? "Each player sees only their own hand. AI players take their turns automatically."
+    : `Each player sees only their own hand. Share the room code with ${gameState.playerCount - 1} other ${gameState.playerCount === 2 ? "player" : "players"}.`;
   updateTurnCountdown();
 
   if (!pendingAction && selectedCardId === null) {
     setTurnMessage(
       playerSeat === gameState.currentPlayer
         ? "Your turn — choose a card from your hand."
-        : `Waiting for ${activePlayer.name} to play.`,
+        : playerSeat === null
+          ? `${activePlayer.name} is deciding on a move.`
+          : `Waiting for ${activePlayer.name} to play.`,
     );
   }
 }
@@ -401,6 +436,7 @@ function initializePreferences() {
 }
 
 function showRoomSettings() {
+  updateAiPlayerOptions();
   modalEyebrow.textContent = "ROOM SETTINGS";
   modalTitle.textContent = "Set up your game.";
   modalCopy.textContent = "Choose the teams and turn timer before creating your room.";
@@ -434,8 +470,14 @@ function showWaitingRoom() {
     const name = document.createElement("span");
     const status = document.createElement("span");
     name.textContent = player ? `${player.name} · ${TEAMS[player.team].name}` : `Player ${index + 1}`;
-    status.className = `player-status${player?.connected ? " connected" : ""}`;
-    status.textContent = player ? (player.connected ? "Connected" : "Reconnecting") : "Waiting";
+    status.className = `player-status${player?.connected || player?.isAi ? " connected" : ""}`;
+    status.textContent = player
+      ? player.isAi
+        ? "AI"
+        : player.connected
+          ? "Connected"
+          : "Reconnecting"
+      : "Waiting";
     item.append(name, status);
     roomPlayerList.append(item);
   });
@@ -485,6 +527,7 @@ function updateTurnCountdown() {
 function updateLobbyControls() {
   createRoomButton.disabled = !socketConnected;
   confirmCreateRoomButton.disabled = !socketConnected;
+  watchAiRoundButton.disabled = !socketConnected;
   joinRoomForm.querySelector("button[type='submit']").disabled = !socketConnected;
 }
 
@@ -678,10 +721,11 @@ function openRoomSettings() {
   showRoomSettings();
 }
 
-async function createRoom() {
+async function createRoom({ spectator = false } = {}) {
   const name = getPlayerName();
   if (!name) return;
   confirmCreateRoomButton.disabled = true;
+  watchAiRoundButton.disabled = true;
   setLobbyError("");
   try {
     const identity = await sendRequest("createRoom", {
@@ -689,6 +733,10 @@ async function createRoom() {
       settings: {
         teamCount: Number(teamCountInput.value),
         playersPerTeam: Number(playersPerTeamInput.value),
+        aiPlayerCount: spectator
+          ? Number(teamCountInput.value) * Number(playersPerTeamInput.value)
+          : Number(aiPlayerCountInput.value),
+        spectator,
         countdownEnabled: countdownEnabledInput.checked,
         countdownSeconds: Number(countdownSecondsInput.value),
       },
@@ -809,7 +857,10 @@ async function leaveRoom() {
 
 createRoomButton.addEventListener("click", openRoomSettings);
 confirmCreateRoomButton.addEventListener("click", createRoom);
+watchAiRoundButton.addEventListener("click", () => createRoom({ spectator: true }));
 settingsBackButton.addEventListener("click", showLobby);
+teamCountInput.addEventListener("change", updateAiPlayerOptions);
+playersPerTeamInput.addEventListener("change", updateAiPlayerOptions);
 countdownEnabledInput.addEventListener("change", () => {
   countdownSecondsInput.disabled = !countdownEnabledInput.checked;
 });

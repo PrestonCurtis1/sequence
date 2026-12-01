@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   addPlayer,
+  addAiPlayer,
+  chooseAiAction,
   createGame,
   discardDeadCard,
   getClientState,
@@ -30,8 +32,10 @@ test("deals four private hands and alternates teammates", () => {
 
   const playerOneView = getClientState(game, 0);
   const playerTwoView = getClientState(game, 1);
+  const spectatorView = getClientState(game, null);
   assert.equal(playerOneView.hand.length, 6);
   assert.equal(playerTwoView.hand.length, 6);
+  assert.deepEqual(spectatorView.hand, []);
   assert.equal("hands" in playerOneView, false);
 });
 
@@ -66,6 +70,61 @@ test("stores the name chosen for a player seat", () => {
   const game = createGame();
   addPlayer(game, "Alex");
   assert.equal(game.players[0].name, "Alex");
+});
+
+test("adds AI players to room seats without starting until the room is full", () => {
+  const game = createGame({ playersPerTeam: 2 });
+  addPlayer(game, "Alex");
+  addAiPlayer(game);
+
+  assert.equal(game.status, "waiting");
+  assert.deepEqual(game.players.map((player) => player?.isAi ?? null), [false, true, null, null]);
+  assert.equal(game.players[1].team, 1);
+  assert.equal(getClientState(game, 0).players[1].name, "AI 1");
+
+  addPlayer(game, "Sam");
+  addPlayer(game, "Riley");
+  assert.equal(game.status, "playing");
+});
+
+test("AI chooses and plays a legal move on its turn", () => {
+  const game = createGame({ playersPerTeam: 2 });
+  addPlayer(game, "Alex");
+  addAiPlayer(game);
+  addPlayer(game, "Sam");
+  addPlayer(game, "Riley");
+  const humanCard = game.hands[0].find((item) => item.rank !== "J");
+  const humanCell = game.board.find(
+    (space) => !space.free && `${space.card.rank}${space.card.suit}` === `${humanCard.rank}${humanCard.suit}`,
+  );
+  playCard(game, 0, humanCard.id, humanCell.row, humanCell.col);
+
+  const action = chooseAiAction(game);
+  assert.equal(action.type, "playCard");
+  assert.equal(game.players[game.currentPlayer].isAi, true);
+  playCard(game, game.currentPlayer, action.cardId, action.row, action.col);
+  assert.equal(game.currentPlayer, 2);
+});
+
+test("AI discards a dead card when none of its spaces are available", () => {
+  const game = createGame({ playersPerTeam: 2 });
+  addPlayer(game, "Alex");
+  addAiPlayer(game);
+  addPlayer(game, "Sam");
+  addPlayer(game, "Riley");
+  const deadCard = game.hands[1].find((item) => item.rank !== "J");
+  game.hands[1] = [deadCard];
+  game.currentPlayer = 1;
+  for (const cell of game.board) {
+    if (!cell.free && `${cell.card.rank}${cell.card.suit}` === `${deadCard.rank}${deadCard.suit}`) {
+      cell.owner = 0;
+    }
+  }
+
+  const action = chooseAiAction(game);
+  assert.deepEqual(action, { type: "discardDeadCard", cardId: deadCard.id });
+  discardDeadCard(game, 1, action.cardId);
+  assert.equal(game.currentPlayer, 2);
 });
 
 test("validates the active seat and advances a legal card play", () => {

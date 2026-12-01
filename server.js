@@ -6,6 +6,8 @@ import { fileURLToPath } from "node:url";
 import { WebSocket, WebSocketServer } from "ws";
 import {
   addPlayer,
+  addAiPlayer,
+  chooseAiAction,
   createGame,
   discardDeadCard,
   getClientState,
@@ -73,7 +75,21 @@ function broadcastRoom(room) {
       });
     }
   }
+  for (const socket of room.spectators.values()) {
+    if (socket?.readyState === WebSocket.OPEN) {
+      send(socket, {
+        type: "state",
+        roomCode: room.code,
+        state: {
+          ...getClientState(room.game, null),
+          turnDeadline: room.turnDeadline,
+          skippedSeat: room.skippedSeat,
+        },
+      });
+    }
+  }
   room.skippedSeat = null;
+  scheduleAiTurn(room);
 }
 
 function updateTurnTimer(room) {
@@ -114,12 +130,32 @@ function attachPlayer(socket, room, seat) {
 
   socket.roomCode = room.code;
   socket.seat = seat;
+  socket.isSpectator = false;
+  socket.spectatorToken = null;
   room.connections[seat] = socket;
   room.game.players[seat].connected = true;
   room.lastActivity = Date.now();
 }
 
+function attachSpectator(socket, room, token) {
+  const previousSocket = room.spectators.get(token);
+  if (previousSocket && previousSocket !== socket) {
+    previousSocket.roomCode = null;
+    previousSocket.spectatorToken = null;
+    previousSocket.isSpectator = false;
+    previousSocket.close(4001, "This spectator reconnected elsewhere.");
+  }
+
+  socket.roomCode = room.code;
+  socket.seat = null;
+  socket.isSpectator = true;
+  socket.spectatorToken = token;
+  room.spectators.set(token, socket);
+  room.lastActivity = Date.now();
+}
+
 function getRoomForSocket(socket) {
+  if (socket.isSpectator) throw new Error("Spectators cannot take player actions.");
   const room = rooms.get(socket.roomCode);
   if (!room || room.connections[socket.seat] !== socket) {
     throw new Error("Join a room before playing.");
@@ -140,9 +176,29 @@ function normalizePlayerName(input) {
 }
 
 function normalizeRoomSettings(input) {
-  const { teamCount, playersPerTeam, countdownEnabled, countdownSeconds } = input || {};
+  const {
+    teamCount,
+    playersPerTeam,
+    aiPlayerCount = 0,
+    spectator = false,
+    countdownEnabled,
+    countdownSeconds,
+  } = input || {};
   if (![2, 3].includes(teamCount) || ![2, 3, 4].includes(playersPerTeam)) {
     throw new Error("Choose two or three teams and two, three, or four players per team.");
+  }
+  if (typeof spectator !== "boolean") {
+    throw new Error("Choose whether you are playing or spectating.");
+  }
+  const playerCapacity = teamCount * playersPerTeam;
+  if (
+    !Number.isInteger(aiPlayerCount) ||
+    aiPlayerCount < 0 ||
+    (spectator
+      ? aiPlayerCount !== playerCapacity
+      : aiPlayerCount > 5 || aiPlayerCount >= playerCapacity)
+  ) {
+    throw new Error("Choose a valid number of AI players for the room.");
   }
   if (typeof countdownEnabled !== "boolean") {
     throw new Error("Choose whether to enable the turn countdown.");
@@ -156,6 +212,8 @@ function normalizeRoomSettings(input) {
   return {
     teamCount,
     playersPerTeam,
+    aiPlayerCount,
+    spectator,
     countdownSeconds: countdownEnabled ? countdownSeconds : 0,
   };
 }
@@ -166,7 +224,10 @@ function createRoom(socket, nameInput, settingsInput) {
   const settings = normalizeRoomSettings(settingsInput);
   const code = createRoomCode();
   const game = createGame(settings);
-  const seat = addPlayer(game, name);
+  const seat = settings.spectator ? null : addPlayer(game, name);
+  for (let index = 0; index < settings.aiPlayerCount; index += 1) {
+    addAiPlayer(game);
+  }
   const token = createPlayerToken();
   const room = {
     code,
@@ -178,11 +239,56 @@ function createRoom(socket, nameInput, settingsInput) {
     timedSeat: null,
     turnDeadline: null,
     skippedSeat: null,
+    aiTurnTimer: null,
+    spectators: new Map(),
+    spectatorTokens: new Set(),
   };
-  room.tokens[seat] = token;
   rooms.set(code, room);
-  attachPlayer(socket, room, seat);
-  return { data: { roomCode: code, playerToken: token, seat }, room };
+  if (settings.spectator) {
+    room.spectatorTokens.add(token);
+    attachSpectator(socket, room, token);
+  } else {
+    room.tokens[seat] = token;
+    attachPlayer(socket, room, seat);
+  }
+  return {
+    data: { roomCode: code, playerToken: token, seat, spectator: settings.spectator },
+    room,
+  };
+}
+
+function scheduleAiTurn(room) {
+  const seat = room.game.currentPlayer;
+  if (
+    room.game.status !== "playing" ||
+    !room.game.players[seat]?.isAi ||
+    room.aiTurnTimer
+  ) {
+    return;
+  }
+
+  room.aiTurnTimer = setTimeout(() => {
+    room.aiTurnTimer = null;
+    if (
+      rooms.get(room.code) !== room ||
+      room.game.status !== "playing" ||
+      room.game.currentPlayer !== seat ||
+      !room.game.players[seat]?.isAi
+    ) {
+      return;
+    }
+
+    const action = chooseAiAction(room.game);
+    if (action.type === "playCard") {
+      playCard(room.game, seat, action.cardId, action.row, action.col);
+    } else if (action.type === "discardDeadCard") {
+      discardDeadCard(room.game, seat, action.cardId);
+    } else {
+      skipTurn(room.game);
+    }
+    broadcastRoom(room);
+  }, 450);
+  room.aiTurnTimer.unref();
 }
 
 function joinRoom(socket, codeInput, nameInput) {
@@ -209,7 +315,14 @@ function resumeRoom(socket, codeInput, tokenInput) {
   const room = rooms.get(code);
   if (!room) throw new Error("That room is no longer available.");
   const seat = room.tokens.indexOf(token);
-  if (seat < 0 || !token) throw new Error("This player session could not be verified.");
+  if (!token) throw new Error("This player session could not be verified.");
+  if (seat < 0) {
+    if (!room.spectatorTokens.has(token)) {
+      throw new Error("This player session could not be verified.");
+    }
+    attachSpectator(socket, room, token);
+    return { data: { roomCode: code, playerToken: token, seat: null, spectator: true }, room };
+  }
 
   attachPlayer(socket, room, seat);
   return { data: { roomCode: code, playerToken: token, seat }, room };
@@ -217,6 +330,20 @@ function resumeRoom(socket, codeInput, tokenInput) {
 
 function leaveRoom(socket) {
   if (!socket.roomCode) return { data: {} };
+  if (socket.isSpectator) {
+    const room = rooms.get(socket.roomCode);
+    const token = socket.spectatorToken;
+    if (!room || room.spectators.get(token) !== socket) {
+      throw new Error("Join a room before leaving.");
+    }
+    room.spectators.delete(token);
+    room.spectatorTokens.delete(token);
+    socket.roomCode = null;
+    socket.seat = null;
+    socket.spectatorToken = null;
+    socket.isSpectator = false;
+    return { data: {}, room };
+  }
   const room = getRoomForSocket(socket);
   const seat = socket.seat;
   room.connections[seat] = null;
@@ -359,7 +486,14 @@ webSocketServer.on("connection", (socket) => {
   socket.on("message", (message) => onMessage(socket, message));
   socket.on("close", () => {
     const room = rooms.get(socket.roomCode);
-    if (!room || room.connections[socket.seat] !== socket) return;
+    if (!room) return;
+    if (socket.isSpectator) {
+      if (room.spectators.get(socket.spectatorToken) === socket) {
+        room.spectators.set(socket.spectatorToken, null);
+      }
+      return;
+    }
+    if (room.connections[socket.seat] !== socket) return;
     room.connections[socket.seat] = null;
     room.game.players[socket.seat].connected = false;
     broadcastRoom(room);
@@ -372,7 +506,11 @@ webSocketServer.on("connection", (socket) => {
 setInterval(() => {
   const cutoff = Date.now() - ROOM_EXPIRY_MS;
   for (const [code, room] of rooms) {
-    if (room.lastActivity < cutoff && room.connections.every((socket) => !socket)) {
+    if (
+      room.lastActivity < cutoff &&
+      room.connections.every((socket) => !socket) &&
+      Array.from(room.spectators.values()).every((socket) => !socket)
+    ) {
       rooms.delete(code);
     }
   }

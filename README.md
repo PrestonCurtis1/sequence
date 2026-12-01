@@ -21,3 +21,7 @@ Deploy this Node.js app to a service that supports persistent WebSocket connecti
 The server validates room settings, turns, card plays, Jacks, dead-card discards, and wins. The draw pile is not recycled; the game ends in a draw if all hands run out before a team reaches its sequence target. Room state is not persisted between server restarts.
 
 Players can adjust card font size, chip size, and light or dark appearance from Preferences. These choices are saved in the browser's local storage.
+
+Room hosts can add up to five AI players. They occupy seats in the selected room; the game starts when all seats are filled, and AI players take their turns automatically.
+
+To spectate a full AI-only round, choose “Watch a full AI-only round” in the room settings. All seats are filled with AI players, and the viewer can watch without receiving a private hand.
