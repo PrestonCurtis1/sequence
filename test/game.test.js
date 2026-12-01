@@ -7,6 +7,7 @@ import {
   getClientState,
   getSequenceCount,
   playCard,
+  skipTurn,
 } from "../game.js";
 
 function startFourPlayerGame() {
@@ -25,12 +26,40 @@ test("deals four private hands and alternates teammates", () => {
   assert.deepEqual(game.players.map((player) => player.team), [0, 1, 0, 1]);
   assert.deepEqual(game.hands.map((hand) => hand.length), [6, 6, 6, 6]);
   assert.equal(game.deckCount, 80);
+  assert.equal(game.targetSequences, 2);
 
   const playerOneView = getClientState(game, 0);
   const playerTwoView = getClientState(game, 1);
   assert.equal(playerOneView.hand.length, 6);
   assert.equal(playerTwoView.hand.length, 6);
   assert.equal("hands" in playerOneView, false);
+});
+
+test("supports three teams and wins with one sequence", () => {
+  const game = createGame({ teamCount: 3, playersPerTeam: 2 });
+  for (let seat = 0; seat < 6; seat += 1) addPlayer(game, `Player ${seat + 1}`);
+
+  assert.equal(game.status, "playing");
+  assert.deepEqual(game.players.map((player) => player.team), [0, 1, 2, 0, 1, 2]);
+  assert.deepEqual(game.hands.map((hand) => hand.length), [5, 5, 5, 5, 5, 5]);
+  assert.equal(game.targetSequences, 1);
+
+  const card = game.hands[0].find((item) => item.rank !== "J");
+  for (let col = 0; col < 4; col += 1) game.board[10 + col].owner = 0;
+  game.board[14].card = { rank: card.rank, suit: card.suit };
+
+  playCard(game, 0, card.id, 1, 4);
+  assert.equal(game.status, "finished");
+  assert.equal(game.winnerTeam, 0);
+});
+
+test("skips a timed-out turn without changing the player's hand", () => {
+  const { game } = startFourPlayerGame();
+  const handSize = game.hands[0].length;
+
+  assert.equal(skipTurn(game), true);
+  assert.equal(game.currentPlayer, 1);
+  assert.equal(game.hands[0].length, handSize);
 });
 
 test("stores the name chosen for a player seat", () => {

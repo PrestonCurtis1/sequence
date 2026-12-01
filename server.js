@@ -10,6 +10,7 @@ import {
   discardDeadCard,
   getClientState,
   playCard,
+  skipTurn,
 } from "./game.js";
 
 const ROOT = fileURLToPath(new URL(".", import.meta.url));
@@ -56,6 +57,7 @@ function sendResponse(socket, id, result) {
 }
 
 function broadcastRoom(room) {
+  updateTurnTimer(room);
   room.lastActivity = Date.now();
   for (let seat = 0; seat < room.connections.length; seat += 1) {
     const socket = room.connections[seat];
@@ -63,10 +65,43 @@ function broadcastRoom(room) {
       send(socket, {
         type: "state",
         roomCode: room.code,
-        state: getClientState(room.game, seat),
+        state: {
+          ...getClientState(room.game, seat),
+          turnDeadline: room.turnDeadline,
+          skippedSeat: room.skippedSeat,
+        },
       });
     }
   }
+  room.skippedSeat = null;
+}
+
+function updateTurnTimer(room) {
+  const { game } = room;
+  if (game.status !== "playing" || game.countdownSeconds === 0) {
+    clearTimeout(room.turnTimer);
+    room.turnTimer = null;
+    room.timedSeat = null;
+    room.turnDeadline = null;
+    return;
+  }
+  if (room.turnTimer && room.timedSeat === game.currentPlayer) return;
+
+  clearTimeout(room.turnTimer);
+  const seat = game.currentPlayer;
+  room.timedSeat = seat;
+  room.turnDeadline = Date.now() + game.countdownSeconds * 1000;
+  room.turnTimer = setTimeout(() => {
+    if (rooms.get(room.code) !== room || game.currentPlayer !== seat) return;
+    room.turnTimer = null;
+    room.timedSeat = null;
+    room.turnDeadline = null;
+    if (skipTurn(game)) {
+      room.skippedSeat = seat;
+      broadcastRoom(room);
+    }
+  }, game.countdownSeconds * 1000);
+  room.turnTimer.unref();
 }
 
 function attachPlayer(socket, room, seat) {
@@ -104,19 +139,45 @@ function normalizePlayerName(input) {
   return name;
 }
 
-function createRoom(socket, nameInput) {
+function normalizeRoomSettings(input) {
+  const { teamCount, playersPerTeam, countdownEnabled, countdownSeconds } = input || {};
+  if (![2, 3].includes(teamCount) || ![2, 3, 4].includes(playersPerTeam)) {
+    throw new Error("Choose two or three teams and two, three, or four players per team.");
+  }
+  if (typeof countdownEnabled !== "boolean") {
+    throw new Error("Choose whether to enable the turn countdown.");
+  }
+  if (
+    countdownEnabled &&
+    ![15, 30, 45, 60, 90, 120].includes(countdownSeconds)
+  ) {
+    throw new Error("Choose a countdown length between 15 and 120 seconds.");
+  }
+  return {
+    teamCount,
+    playersPerTeam,
+    countdownSeconds: countdownEnabled ? countdownSeconds : 0,
+  };
+}
+
+function createRoom(socket, nameInput, settingsInput) {
   if (socket.roomCode) throw new Error("Leave your current room first.");
   const name = normalizePlayerName(nameInput);
+  const settings = normalizeRoomSettings(settingsInput);
   const code = createRoomCode();
-  const game = createGame();
+  const game = createGame(settings);
   const seat = addPlayer(game, name);
   const token = createPlayerToken();
   const room = {
     code,
     game,
-    tokens: Array(4).fill(null),
-    connections: Array(4).fill(null),
+    tokens: Array(game.playerCount).fill(null),
+    connections: Array(game.playerCount).fill(null),
     lastActivity: Date.now(),
+    turnTimer: null,
+    timedSeat: null,
+    turnDeadline: null,
+    skippedSeat: null,
   };
   room.tokens[seat] = token;
   rooms.set(code, room);
@@ -174,19 +235,21 @@ function performMove(socket, request) {
     Number(request.row),
     Number(request.col),
   );
+  room.skippedSeat = null;
   return { data: {}, room };
 }
 
 function performDiscard(socket, request) {
   const room = getRoomForSocket(socket);
   discardDeadCard(room.game, socket.seat, Number(request.cardId));
+  room.skippedSeat = null;
   return { data: {}, room };
 }
 
 function handleRequest(socket, request) {
   switch (request.type) {
     case "createRoom":
-      return createRoom(socket, request.name);
+      return createRoom(socket, request.name, request.settings);
     case "joinRoom":
       return joinRoom(socket, request.roomCode, request.name);
     case "resumeRoom":

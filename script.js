@@ -2,9 +2,21 @@
 
 const BOARD_SIZE = 10;
 const ROOM_STORAGE_KEY = "sequence-online-player";
+const PREFERENCES_STORAGE_KEY = "sequence-online-preferences";
+const DEFAULT_PREFERENCES = {
+  cardFontSize: "medium",
+  chipSize: "medium",
+  theme: "light",
+};
+const CARD_FONT_SIZES = {
+  small: "15px",
+  medium: "19px",
+  large: "23px",
+};
 const TEAMS = [
   { name: "Team A", chip: "A", color: "player-one" },
   { name: "Team B", chip: "B", color: "player-two" },
+  { name: "Team C", chip: "C", color: "player-three" },
 ];
 const DIRECTIONS = [
   [0, 1],
@@ -18,17 +30,32 @@ const handElement = document.querySelector("#hand");
 const gameLayout = document.querySelector(".game-layout");
 const footer = document.querySelector(".footer");
 const modalBackdrop = document.querySelector("#modal-backdrop");
+const preferencesBackdrop = document.querySelector("#preferences-backdrop");
+const cardFontSizeInput = document.querySelector("#card-font-size-input");
+const chipSizeInput = document.querySelector("#chip-size-input");
+const themeInput = document.querySelector("#theme-input");
+const preferenceStatus = document.querySelector("#preference-status");
+const preferencesButton = document.querySelector("#preferences-button");
+const lobbyPreferencesButton = document.querySelector("#lobby-preferences-button");
+const preferencesDoneButton = document.querySelector("#preferences-done-button");
 const modalEyebrow = document.querySelector("#modal-eyebrow");
 const modalTitle = document.querySelector("#modal-title");
 const modalCopy = document.querySelector("#modal-copy");
 const modalButton = document.querySelector("#modal-button");
 const lobbyActions = document.querySelector("#lobby-actions");
+const roomSettings = document.querySelector("#room-settings");
 const roomCodeCard = document.querySelector("#room-code-card");
 const roomCodeValue = document.querySelector("#room-code-value");
 const roomWaitMessage = document.querySelector("#room-wait-message");
 const roomPlayerList = document.querySelector("#room-player-list");
 const lobbyError = document.querySelector("#lobby-error");
 const createRoomButton = document.querySelector("#create-room-button");
+const confirmCreateRoomButton = document.querySelector("#confirm-create-room-button");
+const teamCountInput = document.querySelector("#team-count-input");
+const playersPerTeamInput = document.querySelector("#players-per-team-input");
+const countdownEnabledInput = document.querySelector("#countdown-enabled-input");
+const countdownSecondsInput = document.querySelector("#countdown-seconds-input");
+const settingsBackButton = document.querySelector("#settings-back-button");
 const joinRoomForm = document.querySelector("#join-room-form");
 const playerNameInput = document.querySelector("#player-name-input");
 const roomCodeInput = document.querySelector("#room-code-input");
@@ -36,6 +63,12 @@ const copyCodeButton = document.querySelector("#copy-code-button");
 const newGameButton = document.querySelector("#new-game-button");
 const roomIndicator = document.querySelector("#room-indicator");
 const discardButton = document.querySelector("#discard-button");
+const teamLegend = document.querySelector("#team-legend");
+const turnTimer = document.querySelector("#turn-timer");
+const gameSubtitle = document.querySelector("#game-subtitle");
+const footerSettings = document.querySelector("#footer-settings");
+const rulesCopy = document.querySelector("#rules-copy");
+const turnNote = document.querySelector("#turn-note");
 
 let socket;
 let socketConnected = false;
@@ -49,7 +82,73 @@ let selectedCardId = null;
 let pendingAction = false;
 let modalAction;
 let copyButtonResetTimer;
+let preferenceStorageAvailable = true;
+let preferences = loadPreferences();
+let preferencesOpener;
 const pendingRequests = new Map();
+
+function loadPreferences() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(PREFERENCES_STORAGE_KEY) || "null");
+    if (!saved || typeof saved !== "object") return { ...DEFAULT_PREFERENCES };
+    return {
+      cardFontSize: Object.hasOwn(CARD_FONT_SIZES, saved.cardFontSize)
+        ? saved.cardFontSize
+        : DEFAULT_PREFERENCES.cardFontSize,
+      chipSize: ["small", "medium", "large"].includes(saved.chipSize)
+        ? saved.chipSize
+        : DEFAULT_PREFERENCES.chipSize,
+      theme: ["light", "dark"].includes(saved.theme)
+        ? saved.theme
+        : DEFAULT_PREFERENCES.theme,
+    };
+  } catch {
+    preferenceStorageAvailable = false;
+    return { ...DEFAULT_PREFERENCES };
+  }
+}
+
+function applyPreferences() {
+  document.documentElement.style.setProperty(
+    "--card-font-size",
+    CARD_FONT_SIZES[preferences.cardFontSize],
+  );
+  document.body.dataset.chipSize = preferences.chipSize;
+  document.body.dataset.theme = preferences.theme;
+}
+
+function savePreferences() {
+  preferences = {
+    cardFontSize: cardFontSizeInput.value,
+    chipSize: chipSizeInput.value,
+    theme: themeInput.value,
+  };
+  applyPreferences();
+  try {
+    localStorage.setItem(PREFERENCES_STORAGE_KEY, JSON.stringify(preferences));
+    preferenceStorageAvailable = true;
+    preferenceStatus.textContent = "Preferences saved on this device.";
+  } catch {
+    preferenceStorageAvailable = false;
+    preferenceStatus.textContent = "Could not save preferences in this browser.";
+  }
+}
+
+function openPreferences(event) {
+  preferencesOpener = event.currentTarget;
+  modalBackdrop.setAttribute("aria-hidden", "true");
+  preferenceStatus.textContent = preferenceStorageAvailable
+    ? "Changes save automatically on this device."
+    : "Browser storage is unavailable; changes may not persist.";
+  preferencesBackdrop.hidden = false;
+  cardFontSizeInput.focus();
+}
+
+function closePreferences() {
+  preferencesBackdrop.hidden = true;
+  modalBackdrop.removeAttribute("aria-hidden");
+  preferencesOpener?.focus();
+}
 
 function cardKey(card) {
   return `${card.rank}${card.suit}`;
@@ -156,8 +255,8 @@ function render() {
 function renderBoard() {
   const activePlayer = gameState.players[gameState.currentPlayer];
   const selectedCard = gameState.hand.find((card) => card.id === selectedCardId);
-  const sequenceCells = [0, 1].map(
-    (team) => new Set(getCompletedLines(team).flat()),
+  const sequenceCells = Array.from({ length: gameState.teamCount }, (_, team) =>
+    new Set(getCompletedLines(team).flat()),
   );
   boardElement.replaceChildren();
 
@@ -237,14 +336,33 @@ function renderStatus() {
   const activePlayer = gameState.players[gameState.currentPlayer];
   const team = TEAMS[activePlayer.team];
   const sequenceCount = getSequenceCount(activePlayer.team);
+  const targetSequences = gameState.targetSequences;
   document.querySelector("#current-player").textContent = activePlayer.name;
   document.querySelector("#current-team").textContent = team.name.toUpperCase();
-  document.querySelector("#current-team").className = `team-label${activePlayer.team === 1 ? " team-b" : ""}`;
+  document.querySelector("#current-team").className =
+    `team-label${["", " team-b", " team-c"][activePlayer.team]}`;
   document.querySelector("#sequence-label").textContent = `${team.name} sequences`;
-  document.querySelector("#sequence-score").innerHTML = `${sequenceCount} <span>/ 2</span>`;
-  document.querySelector("#score-fill").style.width = `${sequenceCount * 50}%`;
+  document.querySelector("#sequence-score").innerHTML =
+    `${sequenceCount} <span>/ ${targetSequences}</span>`;
+  document.querySelector("#score-fill").style.width = `${sequenceCount / targetSequences * 100}%`;
   document.querySelector("#hand-count").textContent = `${gameState.hand.length} ${gameState.hand.length === 1 ? "card" : "cards"}`;
   document.querySelector("#deck-count").textContent = `${gameState.deckCount} cards left`;
+  teamLegend.replaceChildren();
+  for (let index = 0; index < gameState.teamCount; index += 1) {
+    const label = document.createElement("span");
+    const chip = document.createElement("i");
+    chip.className = `legend-chip ${TEAMS[index].color}`;
+    chip.setAttribute("aria-hidden", "true");
+    label.append(chip, document.createTextNode(` ${TEAMS[index].name}`));
+    teamLegend.append(label);
+  }
+  gameSubtitle.textContent =
+    `${gameState.teamCount} teams of ${gameState.playersPerTeam}. Connect five chips; ${targetSequences === 1 ? "one sequence wins" : "two sequences win"}.`;
+  footerSettings.textContent = `${gameState.playerCount} players · ${gameState.teamCount} teams of ${gameState.playersPerTeam}`;
+  rulesCopy.textContent = `Five in a row makes a Sequence. ${targetSequences} ${targetSequences === 1 ? "sequence wins" : "sequences win"}. Corners are wild. Two-eyed Jacks place a chip anywhere; one-eyed Jacks remove an opponent team's chip.`;
+  turnNote.textContent =
+    `Each player sees only their own hand. Share the room code with ${gameState.playerCount - 1} other ${gameState.playerCount === 2 ? "player" : "players"}.`;
+  updateTurnCountdown();
 
   if (!pendingAction && selectedCardId === null) {
     setTurnMessage(
@@ -259,8 +377,35 @@ function showLobby() {
   modalEyebrow.textContent = "ONLINE SEQUENCE";
   modalTitle.textContent = "Play together, apart.";
   modalCopy.textContent =
-    "Create a room and invite three players with its code. Teammates share chips; every player has a private hand.";
+    "Create a room, choose the teams, and invite the other players with its code. Teammates share chips; every player has a private hand.";
+  gameSubtitle.textContent = "Create a room, choose your teams, and connect five chips to win.";
   lobbyActions.hidden = false;
+  roomSettings.hidden = true;
+  roomCodeCard.hidden = true;
+  modalButton.hidden = true;
+  modalBackdrop.hidden = false;
+  setLobbyError("");
+}
+
+function initializePreferences() {
+  cardFontSizeInput.value = preferences.cardFontSize;
+  chipSizeInput.value = preferences.chipSize;
+  themeInput.value = preferences.theme;
+  applyPreferences();
+  for (const input of [cardFontSizeInput, chipSizeInput, themeInput]) {
+    input.addEventListener("change", savePreferences);
+  }
+  preferencesButton.addEventListener("click", openPreferences);
+  lobbyPreferencesButton.addEventListener("click", openPreferences);
+  preferencesDoneButton.addEventListener("click", closePreferences);
+}
+
+function showRoomSettings() {
+  modalEyebrow.textContent = "ROOM SETTINGS";
+  modalTitle.textContent = "Set up your game.";
+  modalCopy.textContent = "Choose the teams and turn timer before creating your room.";
+  lobbyActions.hidden = true;
+  roomSettings.hidden = false;
   roomCodeCard.hidden = true;
   modalButton.hidden = true;
   modalBackdrop.hidden = false;
@@ -270,8 +415,9 @@ function showLobby() {
 function showWaitingRoom() {
   modalEyebrow.textContent = "ROOM CREATED";
   modalTitle.textContent = "Invite your team.";
-  modalCopy.textContent = "Share the code below. The game starts when all four players have joined.";
+  modalCopy.textContent = `Share the code below. The game starts when all ${gameState.playerCount} players have joined.`;
   lobbyActions.hidden = true;
+  roomSettings.hidden = true;
   roomCodeCard.hidden = false;
   modalButton.hidden = true;
   roomCodeValue.textContent = roomCode;
@@ -281,7 +427,7 @@ function showWaitingRoom() {
   const seatMessage = ownPlayer
     ? `You're ${ownPlayer.name} on ${TEAMS[ownPlayer.team].name}. `
     : "";
-  roomWaitMessage.textContent = `${seatMessage}Waiting for ${4 - seated} more ${4 - seated === 1 ? "player" : "players"} to join.`;
+  roomWaitMessage.textContent = `${seatMessage}Waiting for ${gameState.playerCount - seated} more ${gameState.playerCount - seated === 1 ? "player" : "players"} to join.`;
   roomPlayerList.replaceChildren();
   gameState.players.forEach((player, index) => {
     const item = document.createElement("li");
@@ -302,6 +448,7 @@ function showNotice({ eyebrow, title, copy, button, action }) {
   modalTitle.textContent = title;
   modalCopy.textContent = copy;
   lobbyActions.hidden = true;
+  roomSettings.hidden = true;
   roomCodeCard.hidden = true;
   modalButton.innerHTML = `${button} <span aria-hidden="true">→</span>`;
   modalButton.hidden = false;
@@ -320,8 +467,24 @@ function setLobbyError(message) {
   lobbyError.hidden = !message;
 }
 
+function updateTurnCountdown() {
+  if (!gameState?.turnDeadline || gameState.status !== "playing") {
+    turnTimer.hidden = true;
+    return;
+  }
+  const secondsLeft = Math.max(
+    0,
+    Math.ceil((gameState.turnDeadline - Date.now()) / 1000),
+  );
+  const minutes = Math.floor(secondsLeft / 60);
+  const seconds = String(secondsLeft % 60).padStart(2, "0");
+  turnTimer.textContent = `Turn skips in ${minutes}:${seconds}`;
+  turnTimer.hidden = false;
+}
+
 function updateLobbyControls() {
   createRoomButton.disabled = !socketConnected;
+  confirmCreateRoomButton.disabled = !socketConnected;
   joinRoomForm.querySelector("button[type='submit']").disabled = !socketConnected;
 }
 
@@ -399,9 +562,13 @@ function receiveMessage(event) {
   }
 
   if (message.type === "state") {
+    const previousCurrentPlayer = gameState?.currentPlayer;
     roomCode = message.roomCode;
     gameState = message.state;
     if (!gameState.hand) gameState.hand = [];
+    if (previousCurrentPlayer === playerSeat && gameState.currentPlayer !== playerSeat) {
+      selectedCardId = null;
+    }
     roomIndicator.textContent = `ROOM ${roomCode}`;
     roomIndicator.hidden = false;
     newGameButton.hidden = false;
@@ -417,14 +584,19 @@ function receiveMessage(event) {
       gameLayout.hidden = false;
       footer.hidden = false;
       render();
+      if (message.state.skippedSeat !== null && message.state.skippedSeat !== undefined) {
+        setTurnMessage(
+          `${gameState.players[message.state.skippedSeat].name}'s turn was skipped because time ran out.`,
+        );
+      }
       if (gameState.status === "finished") {
         const hasWinner = gameState.winnerTeam !== null;
         showNotice({
           eyebrow: hasWinner ? "SEQUENCE!" : "GAME OVER",
           title: hasWinner ? `${TEAMS[gameState.winnerTeam].name} wins!` : "No cards left",
           copy: hasWinner
-            ? "Two sequences of five. Nicely played, team."
-            : "The draw pile and all hands are empty. No team made two sequences.",
+            ? `${gameState.targetSequences} ${gameState.targetSequences === 1 ? "sequence" : "sequences"} of five. Nicely played, team.`
+            : `The draw pile and all hands are empty. No team made ${gameState.targetSequences === 1 ? "a sequence" : "two sequences"}.`,
           button: "Back to rooms",
           action: leaveRoom,
         });
@@ -500,13 +672,27 @@ function connect() {
   });
 }
 
+function openRoomSettings() {
+  const name = getPlayerName();
+  if (!name) return;
+  showRoomSettings();
+}
+
 async function createRoom() {
   const name = getPlayerName();
   if (!name) return;
-  createRoomButton.disabled = true;
+  confirmCreateRoomButton.disabled = true;
   setLobbyError("");
   try {
-    const identity = await sendRequest("createRoom", { name });
+    const identity = await sendRequest("createRoom", {
+      name,
+      settings: {
+        teamCount: Number(teamCountInput.value),
+        playersPerTeam: Number(playersPerTeamInput.value),
+        countdownEnabled: countdownEnabledInput.checked,
+        countdownSeconds: Number(countdownSecondsInput.value),
+      },
+    });
     roomCode = identity.roomCode;
     playerToken = identity.playerToken;
     playerSeat = identity.seat;
@@ -621,7 +807,12 @@ async function leaveRoom() {
   showLobby();
 }
 
-createRoomButton.addEventListener("click", createRoom);
+createRoomButton.addEventListener("click", openRoomSettings);
+confirmCreateRoomButton.addEventListener("click", createRoom);
+settingsBackButton.addEventListener("click", showLobby);
+countdownEnabledInput.addEventListener("change", () => {
+  countdownSecondsInput.disabled = !countdownEnabledInput.checked;
+});
 
 joinRoomForm.addEventListener("submit", (event) => {
   event.preventDefault();
@@ -679,5 +870,7 @@ modalButton.addEventListener("click", () => {
 newGameButton.addEventListener("click", leaveRoom);
 discardButton.addEventListener("click", discardSelectedCard);
 
+initializePreferences();
 showLobby();
+setInterval(updateTurnCountdown, 1000);
 connect();

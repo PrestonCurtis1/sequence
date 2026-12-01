@@ -90,6 +90,10 @@ button {
   cursor: pointer;
 }
 
+.topbar {
+  gap: 12px;
+}
+
 .text-button:hover {
   color: #477454;
 }
@@ -256,13 +260,13 @@ h1 span {
 
 .chip {
   position: absolute;
-  inset: 14%;
+  inset: var(--chip-inset, 14%);
   display: grid;
   place-items: center;
   border: 2px solid #fff9;
   border-radius: 50%;
   color: white;
-  font-size: clamp(7px, 0.9vw, 12px);
+  font-size: var(--chip-font-size, clamp(7px, 0.9vw, 12px));
   font-weight: 700;
   letter-spacing: -0.5px;
   box-shadow: 0 1px 4px #18201d55, inset 0 1px 2px #ffffff56;
@@ -280,6 +284,15 @@ h1 span {
   background: var(--blue);
 }
 
+.chip.player-three,
+.legend-chip.player-three {
+  background: #8b68a8;
+}
+
+.team-legend {
+  display: contents;
+}
+
 .team-label {
   border-radius: 20px;
   padding: 4px 7px;
@@ -293,6 +306,11 @@ h1 span {
 .team-label.team-b {
   color: #38658b;
   background: #e5eef5;
+}
+
+.team-label.team-c {
+  color: #72518f;
+  background: #efe7f5;
 }
 
 .space.is-sequence .chip {
@@ -368,6 +386,13 @@ h1 span {
   color: #747e76;
   font-size: 11px;
   line-height: 1.5;
+}
+
+.turn-timer {
+  margin: -5px 0 12px;
+  color: #8c7041;
+  font-size: 11px;
+  font-weight: 700;
 }
 
 .score-row {
@@ -456,14 +481,14 @@ h1 span {
 }
 
 .playing-card .card-rank {
-  font-size: clamp(15px, 1.8vw, 22px);
+  font-size: var(--card-font-size, clamp(15px, 1.8vw, 22px));
   font-weight: 700;
   line-height: 1;
 }
 
 .playing-card .card-suit {
   margin-top: 3px;
-  font-size: clamp(15px, 1.7vw, 20px);
+  font-size: var(--card-font-size, clamp(15px, 1.7vw, 20px));
   line-height: 1;
 }
 
@@ -610,6 +635,68 @@ h1 span {
 .lobby-actions {
   display: grid;
   gap: 20px;
+}
+
+.lobby-actions > .secondary-button {
+  justify-self: center;
+}
+
+.room-settings {
+  display: grid;
+  gap: 8px;
+  text-align: left;
+}
+
+.room-settings > label,
+.countdown-length > label {
+  color: #6f7a72;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.room-settings select {
+  width: 100%;
+  border: 1px solid #dcd9cf;
+  border-radius: 6px;
+  padding: 10px 11px;
+  color: var(--forest);
+  background: #fff;
+  font: inherit;
+  font-size: 12px;
+}
+
+.countdown-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  color: #536057;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.countdown-toggle input {
+  accent-color: var(--forest-soft);
+}
+
+.countdown-length {
+  display: grid;
+  gap: 8px;
+}
+
+.countdown-length select:disabled {
+  opacity: 0.55;
+}
+
+.settings-actions {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.settings-actions .primary-button {
+  min-width: 0;
 }
 
 .lobby-actions .primary-button {
@@ -779,6 +866,216 @@ h1 span {
   background: #254537;
 }
 
+.preferences-backdrop {
+  z-index: 10;
+}
+
+.preferences-modal {
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
+}
+
+.preferences-fields {
+  display: grid;
+  gap: 8px;
+  text-align: left;
+}
+
+.preferences-fields label {
+  margin-top: 4px;
+  color: #6f7a72;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.preferences-fields select {
+  width: 100%;
+  border: 1px solid #dcd9cf;
+  border-radius: 6px;
+  padding: 10px 11px;
+  color: var(--forest);
+  background: #fff;
+  font: inherit;
+  font-size: 12px;
+}
+
+.preference-status {
+  min-height: 16px;
+  margin: 12px 0;
+  color: #758078;
+  font-size: 11px;
+}
+
+.preferences-done {
+  width: 100%;
+}
+
+body[data-chip-size="small"] {
+  --chip-inset: 23%;
+  --chip-font-size: clamp(6px, 0.7vw, 10px);
+}
+
+body[data-chip-size="large"] {
+  --chip-inset: 5%;
+  --chip-font-size: clamp(8px, 1vw, 14px);
+}
+
+body[data-theme="dark"] {
+  color-scheme: dark;
+  --forest: #e2e9e3;
+  --forest-soft: #c5d2c8;
+  --cream: #d3ded5;
+  --paper: #202a25;
+  --ink: #e1e7e2;
+  --muted: #a0ada4;
+  --line: #39453e;
+  background: radial-gradient(ellipse at 50% 0%, #26332c 0, #1a231e 55%, #141b17 100%);
+}
+
+body[data-theme="dark"] .topbar {
+  border-color: var(--line);
+}
+
+body[data-theme="dark"] .intro .eyebrow,
+body[data-theme="dark"] .modal .eyebrow {
+  color: #d0b477;
+}
+
+body[data-theme="dark"] .modal-copy,
+body[data-theme="dark"] .preferences-fields label,
+body[data-theme="dark"] .room-settings > label,
+body[data-theme="dark"] .countdown-length > label,
+body[data-theme="dark"] .player-name-field label,
+body[data-theme="dark"] .join-room-form label,
+body[data-theme="dark"] .turn-message,
+body[data-theme="dark"] .score-row,
+body[data-theme="dark"] .board-legend,
+body[data-theme="dark"] .board-hint,
+body[data-theme="dark"] .hand-caption,
+body[data-theme="dark"] .deck-count,
+body[data-theme="dark"] .hand-count,
+body[data-theme="dark"] .rules-card p,
+body[data-theme="dark"] .turn-note,
+body[data-theme="dark"] .preference-status {
+  color: #aab6ad;
+}
+
+body[data-theme="dark"] .board-frame {
+  border-color: #514936;
+  background: #4a4638;
+}
+
+body[data-theme="dark"] .board {
+  border-color: #5b5543;
+  background: #39392f;
+}
+
+body[data-theme="dark"] .space {
+  border-color: #c9c6bb;
+  color: #29332d;
+  background: #e8e5da;
+}
+
+body[data-theme="dark"] .free-space {
+  border-color: #b6a575;
+  color: #806334;
+  background: #d9c99e;
+}
+
+body[data-theme="dark"] .turn-card {
+  border-color: #3a4b3e;
+  background: #243129;
+}
+
+body[data-theme="dark"] .team-label {
+  color: #f0a29b;
+  background: #4b302e;
+}
+
+body[data-theme="dark"] .team-label.team-b {
+  color: #9dc5e4;
+  background: #2b3d4c;
+}
+
+body[data-theme="dark"] .team-label.team-c {
+  color: #c4a4df;
+  background: #40334b;
+}
+
+body[data-theme="dark"] .playing-card {
+  border-color: #59645d;
+  color: #e5ebe6;
+  background: #2b3530;
+}
+
+body[data-theme="dark"] .playing-card.jack-card {
+  border-color: #87754f;
+  background: #3b3527;
+}
+
+body[data-theme="dark"] .rules-card {
+  border-color: var(--line);
+  background: #202a25;
+}
+
+body[data-theme="dark"] .rules-card strong {
+  color: #d7e0d9;
+}
+
+body[data-theme="dark"] .secondary-button,
+body[data-theme="dark"] .copy-code-button {
+  border-color: #4b5a50;
+  color: var(--forest);
+  background: #2b3830;
+}
+
+body[data-theme="dark"] .secondary-button:hover,
+body[data-theme="dark"] .copy-code-button:hover {
+  background: #35453a;
+}
+
+body[data-theme="dark"] .primary-button {
+  color: #fff;
+  background: #4f7258;
+}
+
+body[data-theme="dark"] .primary-button:hover {
+  background: #66886f;
+}
+
+body[data-theme="dark"] .suit-red {
+  color: #ef817a;
+}
+
+body[data-theme="dark"] .room-settings select,
+body[data-theme="dark"] .preferences-fields select,
+body[data-theme="dark"] .player-name-input,
+body[data-theme="dark"] .join-room-controls input {
+  border-color: #4b5a50;
+  color: var(--ink);
+  background: #1b241f;
+}
+
+body[data-theme="dark"] .join-room-form,
+body[data-theme="dark"] .footer {
+  border-color: var(--line);
+}
+
+body[data-theme="dark"] .room-code-card {
+  border-color: var(--line);
+  background: #27322c;
+}
+
+body[data-theme="dark"] .room-indicator {
+  border-color: #625338;
+  color: #d5bd85;
+  background: #393426;
+}
+
+body[data-theme="dark"] .score-track {
+  background: #3b4840;
+}
+
 @keyframes pop-in {
   from {
     transform: translateY(6px) scale(0.98);
@@ -849,14 +1146,6 @@ h1 span {
 
   .playing-card {
     aspect-ratio: 0.82;
-  }
-
-  .playing-card .card-rank {
-    font-size: clamp(17px, 4vw, 23px);
-  }
-
-  .playing-card .card-suit {
-    font-size: clamp(17px, 4vw, 22px);
   }
 
   .playing-card .card-action {

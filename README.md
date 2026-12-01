@@ -1,6 +1,6 @@
 # Sequence online
 
-Four players can join a two-team game from separate devices using an eight-character room code. Players enter a name when creating or joining a room. The Node.js server serves the game and synchronizes moves over WebSockets. Each player receives only their own hand.
+Players can join a two- or three-team game from separate devices using an eight-character room code. The host chooses two to four players per team and can enable a turn countdown; a player who runs out of time has their turn skipped. Two-team games require two sequences to win, while three-team games require one. Players enter a name when creating or joining a room. The Node.js server serves the game and synchronizes moves over WebSockets. Each player receives only their own hand.
 
 ## Run locally
 
@@ -16,6 +16,8 @@ Four players can join a two-team game from separate devices using an eight-chara
 
 ## Host online
 
-Deploy this Node.js app to a service that supports persistent WebSocket connections. Share the deployed HTTPS URL; the browser automatically uses secure WebSockets (`wss`). The server keeps rooms in memory, so restarting or redeploying it ends active games. Rooms empty for three hours are also removed. One player creates a room and shares its eight-character code; three others join.
+Deploy this Node.js app to a service that supports persistent WebSocket connections. Share the deployed HTTPS URL; the browser automatically uses secure WebSockets (`wss`). The server keeps rooms in memory, so restarting or redeploying it ends active games. Rooms empty for three hours are also removed. One player creates a room and shares its eight-character code; the other players join until the room is full.
 
-The server validates turns, card plays, Jacks, dead-card discards, and wins. The draw pile is not recycled; the game ends in a draw if all hands run out before a team makes two sequences. Room state is not persisted between server restarts.
+The server validates room settings, turns, card plays, Jacks, dead-card discards, and wins. The draw pile is not recycled; the game ends in a draw if all hands run out before a team reaches its sequence target. Room state is not persisted between server restarts.
+
+Players can adjust card font size, chip size, and light or dark appearance from Preferences. These choices are saved in the browser's local storage.

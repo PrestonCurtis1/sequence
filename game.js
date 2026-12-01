@@ -64,12 +64,22 @@ function createBoard() {
   });
 }
 
-export function createGame() {
+export function createGame({
+  teamCount = 2,
+  playersPerTeam = 2,
+  countdownSeconds = 0,
+} = {}) {
+  const playerCount = teamCount * playersPerTeam;
   return {
     status: "waiting",
-    players: Array(4).fill(null),
+    teamCount,
+    playersPerTeam,
+    playerCount,
+    targetSequences: teamCount === 2 ? 2 : 1,
+    countdownSeconds,
+    players: Array(playerCount).fill(null),
     board: [],
-    hands: Array(4).fill(null),
+    hands: Array(playerCount).fill(null),
     deck: [],
     discardPile: [],
     deckCount: 0,
@@ -86,7 +96,7 @@ export function addPlayer(game, name) {
   game.players[seat] = {
     name: name || `Player ${seat + 1}`,
     seat,
-    team: seat % 2,
+    team: seat % game.teamCount,
     connected: false,
   };
 
@@ -96,12 +106,20 @@ export function addPlayer(game, name) {
 
 function startGame(game) {
   game.deck = createDeck();
-  game.hands = Array.from({ length: 4 }, () => []);
-  for (let card = 0; card < HAND_SIZE; card += 1) {
-    for (let seat = 0; seat < 4; seat += 1) {
+  const handSize =
+    game.playerCount <= 4
+      ? HAND_SIZE
+      : game.playerCount <= 6
+        ? 5
+        : game.playerCount <= 8
+          ? 4
+          : 3;
+  game.hands = Array.from({ length: game.playerCount }, () => []);
+  game.players.forEach((_, seat) => {
+    for (let card = 0; card < handSize; card += 1) {
       game.hands[seat].push(game.deck.pop());
     }
-  }
+  });
   game.board = createBoard();
   game.deckCount = game.deck.length;
   game.status = "playing";
@@ -110,6 +128,11 @@ function startGame(game) {
 export function getClientState(game, seat) {
   return {
     status: game.status,
+    teamCount: game.teamCount,
+    playersPerTeam: game.playersPerTeam,
+    playerCount: game.playerCount,
+    targetSequences: game.targetSequences,
+    countdownSeconds: game.countdownSeconds,
     players: game.players.map((player) =>
       player
         ? {
@@ -217,7 +240,7 @@ function finishAction(game, seat, card) {
   drawCard(game, seat);
 
   const team = game.players[seat].team;
-  if (getSequenceCount(game, team) >= 2) {
+  if (getSequenceCount(game, team) >= game.targetSequences) {
     game.status = "finished";
     game.winnerTeam = team;
   } else if (game.hands.every((hand) => hand.length === 0)) {
@@ -225,6 +248,12 @@ function finishAction(game, seat, card) {
   } else {
     game.currentPlayer = (seat + 1) % game.players.length;
   }
+}
+
+export function skipTurn(game) {
+  if (game.status !== "playing") return false;
+  game.currentPlayer = (game.currentPlayer + 1) % game.players.length;
+  return true;
 }
 
 function getActiveCard(game, seat, cardId) {
