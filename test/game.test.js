@@ -39,6 +39,47 @@ test("deals four private hands and alternates teammates", () => {
   assert.equal("hands" in playerOneView, false);
 });
 
+test("lays out the board in a fixed clockwise inward card spiral", () => {
+  const { game } = startFourPlayerGame();
+  const cardAt = (row, col) => {
+    const cell = game.board[row * 10 + col];
+    return cell.free ? "free" : `${cell.card.rank}${cell.card.suit}`;
+  };
+
+  assert.deepEqual(
+    [
+      cardAt(0, 0),
+      cardAt(0, 1),
+      cardAt(0, 8),
+      cardAt(1, 9),
+      cardAt(4, 9),
+      cardAt(5, 9),
+      cardAt(9, 8),
+      cardAt(8, 0),
+      cardAt(1, 0),
+      cardAt(1, 1),
+      cardAt(1, 5),
+      cardAt(8, 6),
+      cardAt(9, 9),
+    ],
+    ["free", "A♠", "6♠", "5♠", "2♠", "A♦", "9♦", "A♣", "6♣", "5♣", "A♥", "A♠", "free"],
+  );
+
+  const frequencies = new Map();
+  for (const cell of game.board) {
+    if (cell.free) continue;
+    const key = `${cell.card.rank}${cell.card.suit}`;
+    frequencies.set(key, (frequencies.get(key) || 0) + 1);
+  }
+  assert.equal(frequencies.size, 48);
+  assert.ok([...frequencies.values()].every((count) => count === 2));
+  const { game: anotherGame } = startFourPlayerGame();
+  assert.deepEqual(
+    game.board.map((cell) => cell.card),
+    anotherGame.board.map((cell) => cell.card),
+  );
+});
+
 test("supports three teams and wins with one sequence", () => {
   const game = createGame({ teamCount: 3, playersPerTeam: 2 });
   for (let seat = 0; seat < 6; seat += 1) addPlayer(game, `Player ${seat + 1}`);

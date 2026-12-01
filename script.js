@@ -369,7 +369,9 @@ function renderStatus() {
   document.querySelector("#sequence-score").innerHTML =
     `${sequenceCount} <span>/ ${targetSequences}</span>`;
   document.querySelector("#score-fill").style.width = `${sequenceCount / targetSequences * 100}%`;
-  document.querySelector("#hand-title").textContent = isSpectator ? "AI ROUND" : "YOUR HAND";
+  document.querySelector("#hand-title").textContent = isSpectator
+    ? "AI ROUND"
+    : `${gameState.players[playerSeat].name}'s hand`;
   document.querySelector("#hand-caption").textContent = isSpectator
     ? "All players are AI"
     : "Select one to play";

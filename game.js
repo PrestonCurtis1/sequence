@@ -8,6 +8,8 @@ const SUITS = [
   { symbol: "♣", color: "black" },
 ];
 const RANKS = ["A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "Q", "K"];
+const BOARD_SUITS = [SUITS[0], SUITS[2], SUITS[3], SUITS[1]];
+const BOARD_RANKS = ["A", "K", "Q", "10", "9", "8", "7", "6", "5", "4", "3", "2"];
 const FREE_CORNERS = new Set(["0,0", "0,9", "9,0", "9,9"]);
 const DIRECTIONS = [
   [0, 1],
@@ -44,24 +46,49 @@ function createDeck() {
 }
 
 function createBoard() {
-  const cards = [];
-  for (const suit of SUITS) {
-    for (const rank of RANKS) {
-      cards.push({ rank, suit: suit.symbol, color: suit.color });
-      cards.push({ rank, suit: suit.symbol, color: suit.color });
-    }
-  }
-  shuffle(cards);
-
-  let cardIndex = 0;
-  return Array.from({ length: BOARD_SIZE * BOARD_SIZE }, (_, index) => {
+  const cardCycle = BOARD_SUITS.flatMap((suit) =>
+    BOARD_RANKS.map((rank) => ({ rank, suit: suit.symbol, color: suit.color })),
+  );
+  const cards = [...cardCycle, ...cardCycle];
+  const board = Array.from({ length: BOARD_SIZE * BOARD_SIZE }, (_, index) => {
     const row = Math.floor(index / BOARD_SIZE);
     const col = index % BOARD_SIZE;
     if (FREE_CORNERS.has(`${row},${col}`)) {
       return { row, col, free: true, owner: null, card: null };
     }
-    return { row, col, free: false, owner: null, card: cards[cardIndex++] };
+    return { row, col, free: false, owner: null, card: null };
   });
+
+  let cardIndex = 0;
+  for (const [row, col] of getClockwiseSpiral()) {
+    if (FREE_CORNERS.has(`${row},${col}`)) continue;
+    board[row * BOARD_SIZE + col].card = cards[cardIndex++];
+  }
+  return board;
+}
+
+function getClockwiseSpiral() {
+  const positions = [];
+  let top = 0;
+  let bottom = BOARD_SIZE - 1;
+  let left = 0;
+  let right = BOARD_SIZE - 1;
+
+  while (top <= bottom && left <= right) {
+    for (let col = left; col <= right; col += 1) positions.push([top, col]);
+    top += 1;
+    for (let row = top; row <= bottom; row += 1) positions.push([row, right]);
+    right -= 1;
+    if (top <= bottom) {
+      for (let col = right; col >= left; col -= 1) positions.push([bottom, col]);
+      bottom -= 1;
+    }
+    if (left <= right) {
+      for (let row = bottom; row >= top; row -= 1) positions.push([row, left]);
+      left += 1;
+    }
+  }
+  return positions;
 }
 
 export function createGame({

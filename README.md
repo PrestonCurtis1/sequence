@@ -25,3 +25,5 @@ Players can adjust card font size, chip size, and light or dark appearance from 
 Room hosts can add up to five AI players. They occupy seats in the selected room; the game starts when all seats are filled, and AI players take their turns automatically.
 
 To spectate a full AI-only round, choose “Watch a full AI-only round” in the room settings. All seats are filled with AI players, and the viewer can watch without receiving a private hand.
+
+The board follows a fixed clockwise spiral from its outer edge to the center. Card suits cycle Spades, Diamonds, Clubs, Hearts, with ranks descending from Ace to 2; the cycle repeats twice around the four free corners.
