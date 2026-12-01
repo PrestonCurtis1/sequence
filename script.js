@@ -1,0 +1,683 @@
+"use strict";
+
+const BOARD_SIZE = 10;
+const ROOM_STORAGE_KEY = "sequence-online-player";
+const TEAMS = [
+  { name: "Team A", chip: "A", color: "player-one" },
+  { name: "Team B", chip: "B", color: "player-two" },
+];
+const DIRECTIONS = [
+  [0, 1],
+  [1, 0],
+  [1, 1],
+  [1, -1],
+];
+
+const boardElement = document.querySelector("#board");
+const handElement = document.querySelector("#hand");
+const gameLayout = document.querySelector(".game-layout");
+const footer = document.querySelector(".footer");
+const modalBackdrop = document.querySelector("#modal-backdrop");
+const modalEyebrow = document.querySelector("#modal-eyebrow");
+const modalTitle = document.querySelector("#modal-title");
+const modalCopy = document.querySelector("#modal-copy");
+const modalButton = document.querySelector("#modal-button");
+const lobbyActions = document.querySelector("#lobby-actions");
+const roomCodeCard = document.querySelector("#room-code-card");
+const roomCodeValue = document.querySelector("#room-code-value");
+const roomWaitMessage = document.querySelector("#room-wait-message");
+const roomPlayerList = document.querySelector("#room-player-list");
+const lobbyError = document.querySelector("#lobby-error");
+const createRoomButton = document.querySelector("#create-room-button");
+const joinRoomForm = document.querySelector("#join-room-form");
+const playerNameInput = document.querySelector("#player-name-input");
+const roomCodeInput = document.querySelector("#room-code-input");
+const copyCodeButton = document.querySelector("#copy-code-button");
+const newGameButton = document.querySelector("#new-game-button");
+const roomIndicator = document.querySelector("#room-indicator");
+const discardButton = document.querySelector("#discard-button");
+
+let socket;
+let socketConnected = false;
+let reconnectTimer;
+let requestId = 0;
+let roomCode;
+let playerToken;
+let playerSeat;
+let gameState;
+let selectedCardId = null;
+let pendingAction = false;
+let modalAction;
+let copyButtonResetTimer;
+const pendingRequests = new Map();
+
+function cardKey(card) {
+  return `${card.rank}${card.suit}`;
+}
+
+function getCell(row, col) {
+  return gameState.board[row * BOARD_SIZE + col];
+}
+
+function getCompletedLines(team) {
+  const lines = [];
+  for (let row = 0; row < BOARD_SIZE; row += 1) {
+    for (let col = 0; col < BOARD_SIZE; col += 1) {
+      for (const [dr, dc] of DIRECTIONS) {
+        const endRow = row + dr * 4;
+        const endCol = col + dc * 4;
+        if (
+          endRow < 0 ||
+          endRow >= BOARD_SIZE ||
+          endCol < 0 ||
+          endCol >= BOARD_SIZE
+        ) {
+          continue;
+        }
+
+        const line = [];
+        for (let step = 0; step < 5; step += 1) {
+          const cell = getCell(row + dr * step, col + dc * step);
+          if (!cell.free && cell.owner !== team) break;
+          line.push(`${cell.row},${cell.col}`);
+        }
+        if (line.length === 5) lines.push(line);
+      }
+    }
+  }
+  return lines;
+}
+
+function getSequenceCount(team) {
+  const lines = getCompletedLines(team);
+  for (let first = 0; first < lines.length; first += 1) {
+    for (let second = first + 1; second < lines.length; second += 1) {
+      const overlap = lines[first].filter((cell) => lines[second].includes(cell)).length;
+      if (overlap <= 1) return 2;
+    }
+  }
+  return lines.length > 0 ? 1 : 0;
+}
+
+function isInCompletedSequence(cell, team) {
+  const key = `${cell.row},${cell.col}`;
+  return getCompletedLines(team).some((line) => line.includes(key));
+}
+
+function isTwoEyedJack(card) {
+  return card.rank === "J" && (card.suit === "♦" || card.suit === "♣");
+}
+
+function isOneEyedJack(card) {
+  return card.rank === "J" && (card.suit === "♥" || card.suit === "♠");
+}
+
+function isDeadCard(card) {
+  if (card.rank === "J") return false;
+  return gameState.board
+    .filter((cell) => !cell.free && cardKey(cell.card) === cardKey(card))
+    .every((cell) => cell.owner !== null);
+}
+
+function isLegalTarget(card, cell, team) {
+  if (!cell || cell.free) return false;
+  if (isTwoEyedJack(card)) return cell.owner === null;
+  if (isOneEyedJack(card)) {
+    return (
+      cell.owner !== null &&
+      cell.owner !== team &&
+      !isInCompletedSequence(cell, cell.owner)
+    );
+  }
+  return cardKey(cell.card) === cardKey(card) && cell.owner === null;
+}
+
+function suitName(suit) {
+  return { "♠": "spades", "♥": "hearts", "♦": "diamonds", "♣": "clubs" }[suit];
+}
+
+function describeCard(card) {
+  if (isTwoEyedJack(card)) return `Jack of ${suitName(card.suit)}, place a chip anywhere`;
+  if (isOneEyedJack(card)) return `Jack of ${suitName(card.suit)}, remove an unprotected opponent chip`;
+  return `${card.rank} of ${suitName(card.suit)}`;
+}
+
+function setTurnMessage(message) {
+  document.querySelector("#turn-message").textContent = message;
+}
+
+function render() {
+  if (!gameState || gameState.status === "waiting") return;
+  renderBoard();
+  renderHand();
+  renderStatus();
+}
+
+function renderBoard() {
+  const activePlayer = gameState.players[gameState.currentPlayer];
+  const selectedCard = gameState.hand.find((card) => card.id === selectedCardId);
+  const sequenceCells = [0, 1].map(
+    (team) => new Set(getCompletedLines(team).flat()),
+  );
+  boardElement.replaceChildren();
+
+  for (const cell of gameState.board) {
+    const button = document.createElement("button");
+    const key = `${cell.row},${cell.col}`;
+    button.type = "button";
+    button.className = "space";
+    button.setAttribute("role", "gridcell");
+
+    if (cell.free) {
+      button.classList.add("free-space");
+      button.innerHTML = '<span aria-hidden="true">✦</span>';
+      button.setAttribute("aria-label", "Free corner");
+    } else {
+      const redSuit = cell.card.color === "red";
+      button.innerHTML = `<span class="space-rank">${cell.card.rank}</span><span class="space-suit${redSuit ? " suit-red" : ""}">${cell.card.suit}</span>`;
+      button.setAttribute(
+        "aria-label",
+        `${cell.card.rank} of ${suitName(cell.card.suit)}${cell.owner === null ? "" : `, ${TEAMS[cell.owner].name} chip`}`,
+      );
+      if (
+        selectedCard &&
+        playerSeat === gameState.currentPlayer &&
+        !pendingAction &&
+        isLegalTarget(selectedCard, cell, activePlayer.team)
+      ) {
+        button.classList.add("is-target", "is-legal");
+      }
+      if (cell.owner !== null) {
+        const chip = document.createElement("span");
+        chip.className = `chip ${TEAMS[cell.owner].color}`;
+        chip.textContent = TEAMS[cell.owner].chip;
+        chip.setAttribute("aria-hidden", "true");
+        button.append(chip);
+        if (sequenceCells[cell.owner].has(key)) button.classList.add("is-sequence");
+      }
+    }
+
+    button.addEventListener("click", () => playAt(cell.row, cell.col));
+    boardElement.append(button);
+  }
+}
+
+function renderHand() {
+  handElement.replaceChildren();
+  if (
+    selectedCardId !== null &&
+    !gameState.hand.some((card) => card.id === selectedCardId)
+  ) {
+    selectedCardId = null;
+  }
+
+  for (const card of gameState.hand) {
+    const selected = selectedCardId === card.id;
+    const button = document.createElement("button");
+    const redSuit = card.color === "red";
+    button.type = "button";
+    button.className = `playing-card${card.rank === "J" ? " jack-card" : ""}${selected ? " selected" : ""}`;
+    button.disabled = playerSeat !== gameState.currentPlayer || pendingAction;
+    button.setAttribute("aria-pressed", selected ? "true" : "false");
+    button.setAttribute("aria-label", describeCard(card));
+    button.innerHTML = `<span class="card-rank${redSuit ? " suit-red" : ""}">${card.rank}</span><span class="card-suit${redSuit ? " suit-red" : ""}">${card.suit}</span>${card.rank === "J" ? `<span class="card-action">${isTwoEyedJack(card) ? "wild" : "remove"}</span>` : ""}`;
+    button.addEventListener("click", () => selectCard(card.id));
+    handElement.append(button);
+  }
+
+  const selectedCard = gameState.hand.find((card) => card.id === selectedCardId);
+  discardButton.hidden =
+    !selectedCard ||
+    playerSeat !== gameState.currentPlayer ||
+    !isDeadCard(selectedCard) ||
+    pendingAction;
+}
+
+function renderStatus() {
+  const activePlayer = gameState.players[gameState.currentPlayer];
+  const team = TEAMS[activePlayer.team];
+  const sequenceCount = getSequenceCount(activePlayer.team);
+  document.querySelector("#current-player").textContent = activePlayer.name;
+  document.querySelector("#current-team").textContent = team.name.toUpperCase();
+  document.querySelector("#current-team").className = `team-label${activePlayer.team === 1 ? " team-b" : ""}`;
+  document.querySelector("#sequence-label").textContent = `${team.name} sequences`;
+  document.querySelector("#sequence-score").innerHTML = `${sequenceCount} <span>/ 2</span>`;
+  document.querySelector("#score-fill").style.width = `${sequenceCount * 50}%`;
+  document.querySelector("#hand-count").textContent = `${gameState.hand.length} ${gameState.hand.length === 1 ? "card" : "cards"}`;
+  document.querySelector("#deck-count").textContent = `${gameState.deckCount} cards left`;
+
+  if (!pendingAction && selectedCardId === null) {
+    setTurnMessage(
+      playerSeat === gameState.currentPlayer
+        ? "Your turn — choose a card from your hand."
+        : `Waiting for ${activePlayer.name} to play.`,
+    );
+  }
+}
+
+function showLobby() {
+  modalEyebrow.textContent = "ONLINE SEQUENCE";
+  modalTitle.textContent = "Play together, apart.";
+  modalCopy.textContent =
+    "Create a room and invite three players with its code. Teammates share chips; every player has a private hand.";
+  lobbyActions.hidden = false;
+  roomCodeCard.hidden = true;
+  modalButton.hidden = true;
+  modalBackdrop.hidden = false;
+  setLobbyError("");
+}
+
+function showWaitingRoom() {
+  modalEyebrow.textContent = "ROOM CREATED";
+  modalTitle.textContent = "Invite your team.";
+  modalCopy.textContent = "Share the code below. The game starts when all four players have joined.";
+  lobbyActions.hidden = true;
+  roomCodeCard.hidden = false;
+  modalButton.hidden = true;
+  roomCodeValue.textContent = roomCode;
+
+  const seated = gameState.players.filter(Boolean).length;
+  const ownPlayer = gameState.players[playerSeat];
+  const seatMessage = ownPlayer
+    ? `You're ${ownPlayer.name} on ${TEAMS[ownPlayer.team].name}. `
+    : "";
+  roomWaitMessage.textContent = `${seatMessage}Waiting for ${4 - seated} more ${4 - seated === 1 ? "player" : "players"} to join.`;
+  roomPlayerList.replaceChildren();
+  gameState.players.forEach((player, index) => {
+    const item = document.createElement("li");
+    const name = document.createElement("span");
+    const status = document.createElement("span");
+    name.textContent = player ? `${player.name} · ${TEAMS[player.team].name}` : `Player ${index + 1}`;
+    status.className = `player-status${player?.connected ? " connected" : ""}`;
+    status.textContent = player ? (player.connected ? "Connected" : "Reconnecting") : "Waiting";
+    item.append(name, status);
+    roomPlayerList.append(item);
+  });
+  modalBackdrop.hidden = false;
+  setLobbyError("");
+}
+
+function showNotice({ eyebrow, title, copy, button, action }) {
+  modalEyebrow.textContent = eyebrow;
+  modalTitle.textContent = title;
+  modalCopy.textContent = copy;
+  lobbyActions.hidden = true;
+  roomCodeCard.hidden = true;
+  modalButton.innerHTML = `${button} <span aria-hidden="true">→</span>`;
+  modalButton.hidden = false;
+  modalAction = action;
+  modalBackdrop.hidden = false;
+}
+
+function hideModal() {
+  modalBackdrop.hidden = true;
+  modalAction = null;
+  setLobbyError("");
+}
+
+function setLobbyError(message) {
+  lobbyError.textContent = message;
+  lobbyError.hidden = !message;
+}
+
+function updateLobbyControls() {
+  createRoomButton.disabled = !socketConnected;
+  joinRoomForm.querySelector("button[type='submit']").disabled = !socketConnected;
+}
+
+function getPlayerName() {
+  const name = playerNameInput.value.trim();
+  if (!name || Array.from(name).length > 20) {
+    setLobbyError("Enter a name between 1 and 20 characters.");
+    playerNameInput.focus();
+    return null;
+  }
+  return name;
+}
+
+function saveIdentity() {
+  try {
+    localStorage.setItem(ROOM_STORAGE_KEY, JSON.stringify({ roomCode, playerToken }));
+  } catch (error) {
+    setLobbyError(`Joined the room, but could not save your reconnect token: ${error.message}`);
+  }
+}
+
+function clearSavedIdentity() {
+  try {
+    localStorage.removeItem(ROOM_STORAGE_KEY);
+  } catch (error) {
+    setLobbyError(`Could not clear the saved room: ${error.message}`);
+  }
+}
+
+function getSavedIdentity() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(ROOM_STORAGE_KEY) || "null");
+    return saved && typeof saved.roomCode === "string" && typeof saved.playerToken === "string"
+      ? saved
+      : null;
+  } catch (error) {
+    setLobbyError(`Could not restore your saved room: ${error.message}`);
+    return null;
+  }
+}
+
+function sendRequest(type, payload = {}) {
+  if (!socket || socket.readyState !== WebSocket.OPEN) {
+    return Promise.reject(new Error("Not connected to the game server."));
+  }
+
+  const id = String(++requestId);
+  return new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => {
+      pendingRequests.delete(id);
+      reject(new Error("The server did not respond. Please try again."));
+    }, 12000);
+    pendingRequests.set(id, { resolve, reject, timeout });
+    socket.send(JSON.stringify({ id, type, ...payload }));
+  });
+}
+
+function receiveMessage(event) {
+  let message;
+  try {
+    message = JSON.parse(event.data);
+  } catch {
+    setLobbyError("Received an invalid message from the server.");
+    return;
+  }
+
+  if (message.type === "response") {
+    const pending = pendingRequests.get(message.id);
+    if (!pending) return;
+    clearTimeout(pending.timeout);
+    pendingRequests.delete(message.id);
+    if (message.ok) pending.resolve(message.data);
+    else pending.reject(new Error(message.error || "The request failed."));
+    return;
+  }
+
+  if (message.type === "state") {
+    roomCode = message.roomCode;
+    gameState = message.state;
+    if (!gameState.hand) gameState.hand = [];
+    roomIndicator.textContent = `ROOM ${roomCode}`;
+    roomIndicator.hidden = false;
+    newGameButton.hidden = false;
+    if (selectedCardId !== null && !gameState.hand.some((card) => card.id === selectedCardId)) {
+      selectedCardId = null;
+    }
+
+    if (gameState.status === "waiting") {
+      gameLayout.hidden = true;
+      footer.hidden = true;
+      showWaitingRoom();
+    } else {
+      gameLayout.hidden = false;
+      footer.hidden = false;
+      render();
+      if (gameState.status === "finished") {
+        const hasWinner = gameState.winnerTeam !== null;
+        showNotice({
+          eyebrow: hasWinner ? "SEQUENCE!" : "GAME OVER",
+          title: hasWinner ? `${TEAMS[gameState.winnerTeam].name} wins!` : "No cards left",
+          copy: hasWinner
+            ? "Two sequences of five. Nicely played, team."
+            : "The draw pile and all hands are empty. No team made two sequences.",
+          button: "Back to rooms",
+          action: leaveRoom,
+        });
+      } else {
+        hideModal();
+      }
+    }
+    return;
+  }
+
+  if (message.type === "error") setLobbyError(message.error);
+}
+
+function connect() {
+  if (location.protocol === "file:") {
+    updateLobbyControls();
+    setLobbyError("Start the Node server with npm start, then open http://localhost:3000.");
+    return;
+  }
+
+  const protocol = location.protocol === "https:" ? "wss:" : "ws:";
+  socket = new WebSocket(`${protocol}//${location.host}`);
+  updateLobbyControls();
+
+  socket.addEventListener("open", async () => {
+    socketConnected = true;
+    updateLobbyControls();
+    const saved = getSavedIdentity();
+    if (!saved) {
+      setLobbyError("");
+      return;
+    }
+
+    try {
+      const identity = await sendRequest("resumeRoom", saved);
+      roomCode = identity.roomCode;
+      playerToken = identity.playerToken;
+      playerSeat = identity.seat;
+      saveIdentity();
+    } catch (error) {
+      clearSavedIdentity();
+      showLobby();
+      setLobbyError(`Could not rejoin your last room: ${error.message}`);
+    }
+  });
+
+  socket.addEventListener("message", receiveMessage);
+  socket.addEventListener("error", () => {
+    setLobbyError("Could not connect to the game server.");
+  });
+  socket.addEventListener("close", () => {
+    socketConnected = false;
+    updateLobbyControls();
+    for (const [id, pending] of pendingRequests) {
+      clearTimeout(pending.timeout);
+      pending.reject(new Error("Connection to the server was lost."));
+      pendingRequests.delete(id);
+    }
+    if (roomCode) {
+      showNotice({
+        eyebrow: "CONNECTION LOST",
+        title: "Reconnecting…",
+        copy: "Keep this tab open. Your room will be restored automatically.",
+        button: "Leave room",
+        action: leaveRoom,
+      });
+    } else {
+      showLobby();
+      setLobbyError("Connection lost. Reconnecting…");
+    }
+    clearTimeout(reconnectTimer);
+    reconnectTimer = setTimeout(connect, 2000);
+  });
+}
+
+async function createRoom() {
+  const name = getPlayerName();
+  if (!name) return;
+  createRoomButton.disabled = true;
+  setLobbyError("");
+  try {
+    const identity = await sendRequest("createRoom", { name });
+    roomCode = identity.roomCode;
+    playerToken = identity.playerToken;
+    playerSeat = identity.seat;
+    saveIdentity();
+  } catch (error) {
+    setLobbyError(error.message);
+  } finally {
+    updateLobbyControls();
+  }
+}
+
+async function joinRoom(code) {
+  const name = getPlayerName();
+  if (!name) return;
+  const joinButton = joinRoomForm.querySelector("button[type='submit']");
+  joinButton.disabled = true;
+  createRoomButton.disabled = true;
+  setLobbyError("");
+  try {
+    const identity = await sendRequest("joinRoom", { roomCode: code, name });
+    roomCode = identity.roomCode;
+    playerToken = identity.playerToken;
+    playerSeat = identity.seat;
+    saveIdentity();
+  } catch (error) {
+    setLobbyError(error.message);
+  } finally {
+    updateLobbyControls();
+  }
+}
+
+function selectCard(cardId) {
+  if (!gameState || playerSeat !== gameState.currentPlayer || pendingAction) return;
+  selectedCardId = selectedCardId === cardId ? null : cardId;
+  render();
+  if (selectedCardId === null) {
+    setTurnMessage("Your turn — choose a card from your hand.");
+    return;
+  }
+
+  const card = gameState.hand.find((item) => item.id === selectedCardId);
+  if (isDeadCard(card)) {
+    setTurnMessage("This card has no open spaces. Discard it, then draw a replacement.");
+  } else if (isTwoEyedJack(card)) {
+    setTurnMessage("Choose any open space for your chip.");
+  } else if (isOneEyedJack(card)) {
+    setTurnMessage("Choose an opponent chip to remove. Completed sequences are protected.");
+  } else {
+    setTurnMessage("Choose an open space showing this card.");
+  }
+}
+
+async function submitAction(type, payload = {}) {
+  if (pendingAction || selectedCardId === null) return;
+  pendingAction = true;
+  render();
+  setTurnMessage("Sending your move…");
+  try {
+    await sendRequest(type, { cardId: selectedCardId, ...payload });
+    selectedCardId = null;
+  } catch (error) {
+    setTurnMessage(error.message);
+  } finally {
+    pendingAction = false;
+    render();
+  }
+}
+
+function playAt(row, col) {
+  if (!gameState || playerSeat !== gameState.currentPlayer || pendingAction) return;
+  if (selectedCardId === null) {
+    setTurnMessage("Choose a card from your hand first.");
+    return;
+  }
+
+  const card = gameState.hand.find((item) => item.id === selectedCardId);
+  const cell = getCell(row, col);
+  if (!isLegalTarget(card, cell, gameState.players[playerSeat].team)) {
+    setTurnMessage("That space is not a legal play for this card.");
+    return;
+  }
+  submitAction("playCard", { row, col });
+}
+
+function discardSelectedCard() {
+  const card = gameState?.hand.find((item) => item.id === selectedCardId);
+  if (card && isDeadCard(card)) submitAction("discardDeadCard");
+}
+
+async function leaveRoom() {
+  if (socketConnected && roomCode) {
+    try {
+      await sendRequest("leaveRoom");
+    } catch (error) {
+      setLobbyError(`Left the room locally, but the server did not confirm: ${error.message}`);
+    }
+  }
+  clearSavedIdentity();
+  roomCode = null;
+  playerToken = null;
+  playerSeat = null;
+  gameState = null;
+  selectedCardId = null;
+  pendingAction = false;
+  gameLayout.hidden = true;
+  footer.hidden = true;
+  roomIndicator.hidden = true;
+  newGameButton.hidden = true;
+  boardElement.replaceChildren();
+  handElement.replaceChildren();
+  discardButton.hidden = true;
+  showLobby();
+}
+
+createRoomButton.addEventListener("click", createRoom);
+
+joinRoomForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  joinRoom(roomCodeInput.value.trim().toUpperCase());
+});
+
+roomCodeInput.addEventListener("input", () => {
+  roomCodeInput.value = roomCodeInput.value.toUpperCase().replace(/[^A-Z0-9]/g, "");
+});
+
+function copyTextFallback(text) {
+  const temporaryInput = document.createElement("textarea");
+  temporaryInput.value = text;
+  temporaryInput.setAttribute("readonly", "");
+  temporaryInput.style.position = "fixed";
+  temporaryInput.style.opacity = "0";
+  document.body.append(temporaryInput);
+  temporaryInput.select();
+  temporaryInput.setSelectionRange(0, text.length);
+
+  let copied;
+  try {
+    copied = document.execCommand("copy");
+  } finally {
+    temporaryInput.remove();
+  }
+  if (!copied) throw new Error("Clipboard access is unavailable in this browser.");
+}
+
+copyCodeButton.addEventListener("click", async () => {
+  try {
+    if (navigator.clipboard?.writeText && window.isSecureContext) {
+      try {
+        await navigator.clipboard.writeText(roomCode);
+      } catch {
+        copyTextFallback(roomCode);
+      }
+    } else {
+      copyTextFallback(roomCode);
+    }
+    copyCodeButton.textContent = "Copied";
+    clearTimeout(copyButtonResetTimer);
+    copyButtonResetTimer = setTimeout(() => {
+      copyCodeButton.textContent = "Copy";
+    }, 2000);
+  } catch (error) {
+    setLobbyError(`Could not copy the room code: ${error.message}`);
+  }
+});
+
+modalButton.addEventListener("click", () => {
+  if (modalAction) modalAction();
+});
+
+newGameButton.addEventListener("click", leaveRoom);
+discardButton.addEventListener("click", discardSelectedCard);
+
+showLobby();
+connect();
