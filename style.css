@@ -641,6 +641,74 @@ h1 span {
   justify-self: center;
 }
 
+.room-entry-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.room-entry-actions .primary-button {
+  min-width: 0;
+}
+
+.public-rooms-panel {
+  display: grid;
+  gap: 12px;
+  text-align: left;
+}
+
+.public-rooms-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--forest);
+  font-size: 12px;
+}
+
+.public-room-list {
+  display: grid;
+  gap: 8px;
+  max-height: 240px;
+  overflow-y: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.public-room-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 9px 10px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.public-room-details {
+  display: grid;
+  gap: 3px;
+}
+
+.public-room-details strong {
+  color: var(--forest);
+  letter-spacing: 1px;
+}
+
+.public-room-list .public-room-empty {
+  justify-content: center;
+  padding: 14px 10px;
+  text-align: center;
+}
+
+.public-rooms-panel > .secondary-button {
+  justify-self: start;
+}
+
 .watch-ai-button {
   width: 100%;
 }
@@ -698,7 +766,18 @@ h1 span {
   font-weight: 600;
 }
 
+.public-room-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+
 .countdown-toggle input {
+  accent-color: var(--forest-soft);
+}
+
+.public-room-toggle input {
   accent-color: var(--forest-soft);
 }
 
@@ -858,6 +937,24 @@ h1 span {
 
 .room-player-list .connected {
   color: #538358;
+}
+
+.waiting-room-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.notice-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 20px;
+}
+
+.notice-actions > button {
+  flex: 1;
+  min-width: 0;
 }
 
 .lobby-error {
