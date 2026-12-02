@@ -13,6 +13,11 @@ const CARD_FONT_SIZES = {
   medium: "19px",
   large: "23px",
 };
+const BOARD_CARD_FONT_SIZES = {
+  small: "8px",
+  medium: "12px",
+  large: "16px",
+};
 const TEAMS = [
   { name: "Team A", chip: "A", color: "player-one" },
   { name: "Team B", chip: "B", color: "player-two" },
@@ -126,6 +131,10 @@ function applyPreferences() {
   document.documentElement.style.setProperty(
     "--card-font-size",
     CARD_FONT_SIZES[preferences.cardFontSize],
+  );
+  document.documentElement.style.setProperty(
+    "--board-card-font-size",
+    BOARD_CARD_FONT_SIZES[preferences.cardFontSize],
   );
   document.body.dataset.chipSize = preferences.chipSize;
   document.body.dataset.theme = preferences.theme;

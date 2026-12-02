@@ -235,13 +235,13 @@ h1 span {
 }
 
 .space-rank {
-  font-size: clamp(6px, 0.82vw, 11px);
+  font-size: var(--board-card-font-size, clamp(6px, 0.82vw, 11px));
   font-weight: 700;
 }
 
 .space-suit {
   margin-top: 1px;
-  font-size: clamp(6px, 0.76vw, 10px);
+  font-size: var(--board-card-font-size, clamp(6px, 0.76vw, 10px));
 }
 
 .suit-red {
@@ -1198,14 +1198,6 @@ body[data-theme="dark"] .score-track {
 
   .space {
     padding: 1px 2px;
-  }
-
-  .space-rank {
-    font-size: 6px;
-  }
-
-  .space-suit {
-    font-size: 6px;
   }
 
   .board-legend {
