@@ -58,6 +58,21 @@ function sendResponse(socket, id, result) {
   }
 }
 
+function getPublicRooms() {
+  return Array.from(rooms.values())
+    .filter((room) => room.isPublic && room.game.status === "waiting")
+    .map((room) => ({
+      roomCode: room.code,
+      playerCount: room.game.players.filter(Boolean).length,
+      maxPlayers: room.game.playerCount,
+    }));
+}
+
+function broadcastPublicRooms() {
+  const message = { type: "publicRooms", rooms: getPublicRooms() };
+  for (const socket of webSocketServer.clients) send(socket, message);
+}
+
 function broadcastRoom(room) {
   updateTurnTimer(room);
   room.lastActivity = Date.now();
@@ -90,6 +105,7 @@ function broadcastRoom(room) {
   }
   room.skippedSeat = null;
   scheduleAiTurn(room);
+  broadcastPublicRooms();
 }
 
 function updateTurnTimer(room) {
@@ -181,6 +197,7 @@ function normalizeRoomSettings(input) {
     playersPerTeam,
     aiPlayerCount = 0,
     spectator = false,
+    isPublic = false,
     countdownEnabled,
     countdownSeconds,
   } = input || {};
@@ -189,6 +206,9 @@ function normalizeRoomSettings(input) {
   }
   if (typeof spectator !== "boolean") {
     throw new Error("Choose whether you are playing or spectating.");
+  }
+  if (typeof isPublic !== "boolean") {
+    throw new Error("Choose whether the room is public.");
   }
   const playerCapacity = teamCount * playersPerTeam;
   if (
@@ -214,6 +234,7 @@ function normalizeRoomSettings(input) {
     playersPerTeam,
     aiPlayerCount,
     spectator,
+    isPublic,
     countdownSeconds: countdownEnabled ? countdownSeconds : 0,
   };
 }
@@ -232,6 +253,7 @@ function createRoom(socket, nameInput, settingsInput) {
   const room = {
     code,
     game,
+    isPublic: settings.isPublic,
     tokens: Array(game.playerCount).fill(null),
     connections: Array(game.playerCount).fill(null),
     lastActivity: Date.now(),
@@ -308,6 +330,42 @@ function joinRoom(socket, codeInput, nameInput) {
   return { data: { roomCode: code, playerToken: token, seat }, room };
 }
 
+function addAiToRoom(socket) {
+  const room = getRoomForSocket(socket);
+  if (room.game.status !== "waiting") {
+    throw new Error("AI players can only be added while the room is waiting.");
+  }
+  if (room.game.players.filter((player) => player?.isAi).length >= 5) {
+    throw new Error("A room can have no more than five AI players.");
+  }
+  addAiPlayer(room.game);
+  return { data: {}, room };
+}
+
+function playAgain(socket) {
+  const room = getRoomForSocket(socket);
+  if (room.game.status !== "finished") {
+    throw new Error("Play again is available after the game is finished.");
+  }
+  const previousGame = room.game;
+  const game = createGame({
+    teamCount: previousGame.teamCount,
+    playersPerTeam: previousGame.playersPerTeam,
+    countdownSeconds: previousGame.countdownSeconds,
+  });
+  for (const player of previousGame.players) {
+    if (player.isAi) addAiPlayer(game);
+    else addPlayer(game, player.name);
+  }
+  game.players.forEach((player, seat) => {
+    player.connected = Boolean(room.connections[seat]);
+  });
+  room.game = game;
+  room.turnDeadline = null;
+  room.skippedSeat = null;
+  return { data: {}, room };
+}
+
 function resumeRoom(socket, codeInput, tokenInput) {
   if (socket.roomCode) throw new Error("Leave your current room first.");
   const code = String(codeInput || "").trim().toUpperCase();
@@ -348,6 +406,11 @@ function leaveRoom(socket) {
   const seat = socket.seat;
   room.connections[seat] = null;
   room.game.players[seat].connected = false;
+  if (room.game.status === "waiting") {
+    room.game.players[seat] = null;
+    room.game.hands[seat] = null;
+    room.tokens[seat] = null;
+  }
   socket.roomCode = null;
   socket.seat = null;
   return { data: {}, room };
@@ -381,6 +444,12 @@ function handleRequest(socket, request) {
       return joinRoom(socket, request.roomCode, request.name);
     case "resumeRoom":
       return resumeRoom(socket, request.roomCode, request.playerToken);
+    case "listPublicRooms":
+      return { data: { rooms: getPublicRooms() } };
+    case "addAiPlayer":
+      return addAiToRoom(socket);
+    case "playAgain":
+      return playAgain(socket);
     case "leaveRoom":
       return leaveRoom(socket);
     case "playCard":
@@ -484,6 +553,7 @@ httpServer.on("upgrade", (request, socket, head) => {
 
 webSocketServer.on("connection", (socket) => {
   socket.on("message", (message) => onMessage(socket, message));
+  send(socket, { type: "publicRooms", rooms: getPublicRooms() });
   socket.on("close", () => {
     const room = rooms.get(socket.roomCode);
     if (!room) return;

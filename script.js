@@ -47,7 +47,10 @@ const modalEyebrow = document.querySelector("#modal-eyebrow");
 const modalTitle = document.querySelector("#modal-title");
 const modalCopy = document.querySelector("#modal-copy");
 const modalButton = document.querySelector("#modal-button");
+const noticeActions = document.querySelector("#notice-actions");
 const lobbyActions = document.querySelector("#lobby-actions");
+const publicRoomsPanel = document.querySelector("#public-rooms-panel");
+const publicRoomList = document.querySelector("#public-room-list");
 const roomSettings = document.querySelector("#room-settings");
 const roomCodeCard = document.querySelector("#room-code-card");
 const roomCodeValue = document.querySelector("#room-code-value");
@@ -55,13 +58,20 @@ const roomWaitMessage = document.querySelector("#room-wait-message");
 const roomPlayerList = document.querySelector("#room-player-list");
 const lobbyError = document.querySelector("#lobby-error");
 const createRoomButton = document.querySelector("#create-room-button");
+const publicRoomsButton = document.querySelector("#public-rooms-button");
+const refreshPublicRoomsButton = document.querySelector("#refresh-public-rooms-button");
+const publicRoomsBackButton = document.querySelector("#public-rooms-back-button");
 const confirmCreateRoomButton = document.querySelector("#confirm-create-room-button");
 const watchAiRoundButton = document.querySelector("#watch-ai-round-button");
+const addAiPlayerButton = document.querySelector("#add-ai-player-button");
+const waitingLeaveRoomButton = document.querySelector("#waiting-leave-room-button");
+const playAgainButton = document.querySelector("#play-again-button");
 const teamCountInput = document.querySelector("#team-count-input");
 const playersPerTeamInput = document.querySelector("#players-per-team-input");
 const aiPlayerCountInput = document.querySelector("#ai-player-count-input");
 const countdownEnabledInput = document.querySelector("#countdown-enabled-input");
 const countdownSecondsInput = document.querySelector("#countdown-seconds-input");
+const publicRoomInput = document.querySelector("#public-room-input");
 const settingsBackButton = document.querySelector("#settings-back-button");
 const joinRoomForm = document.querySelector("#join-room-form");
 const playerNameInput = document.querySelector("#player-name-input");
@@ -426,8 +436,11 @@ function showLobby() {
     "Create a room, choose the teams, and invite the other players with its code. Teammates share chips; every player has a private hand.";
   gameSubtitle.textContent = "Create a room, choose your teams, and connect five chips to win.";
   lobbyActions.hidden = false;
+  publicRoomsPanel.hidden = true;
   roomSettings.hidden = true;
   roomCodeCard.hidden = true;
+  noticeActions.hidden = true;
+  playAgainButton.hidden = true;
   modalButton.hidden = true;
   modalBackdrop.hidden = false;
   setLobbyError("");
@@ -452,8 +465,11 @@ function showRoomSettings() {
   modalTitle.textContent = "Set up your game.";
   modalCopy.textContent = "Choose the teams and turn timer before creating your room.";
   lobbyActions.hidden = true;
+  publicRoomsPanel.hidden = true;
   roomSettings.hidden = false;
   roomCodeCard.hidden = true;
+  noticeActions.hidden = true;
+  playAgainButton.hidden = true;
   modalButton.hidden = true;
   modalBackdrop.hidden = false;
   setLobbyError("");
@@ -464,17 +480,22 @@ function showWaitingRoom() {
   modalTitle.textContent = "Invite your team.";
   modalCopy.textContent = `Share the code below. The game starts when all ${gameState.playerCount} players have joined.`;
   lobbyActions.hidden = true;
+  publicRoomsPanel.hidden = true;
   roomSettings.hidden = true;
   roomCodeCard.hidden = false;
+  noticeActions.hidden = true;
   modalButton.hidden = true;
+  playAgainButton.hidden = true;
   roomCodeValue.textContent = roomCode;
 
   const seated = gameState.players.filter(Boolean).length;
+  const openSpots = gameState.playerCount - seated;
+  const aiCount = gameState.players.filter((player) => player?.isAi).length;
   const ownPlayer = gameState.players[playerSeat];
   const seatMessage = ownPlayer
     ? `You're ${ownPlayer.name} on ${TEAMS[ownPlayer.team].name}. `
     : "";
-  roomWaitMessage.textContent = `${seatMessage}Waiting for ${gameState.playerCount - seated} more ${gameState.playerCount - seated === 1 ? "player" : "players"} to join.`;
+  roomWaitMessage.textContent = `${seatMessage}Waiting for ${openSpots} more ${openSpots === 1 ? "player" : "players"} to join.`;
   roomPlayerList.replaceChildren();
   gameState.players.forEach((player, index) => {
     const item = document.createElement("li");
@@ -492,17 +513,24 @@ function showWaitingRoom() {
     item.append(name, status);
     roomPlayerList.append(item);
   });
+  addAiPlayerButton.disabled =
+    !socketConnected || playerSeat === null || openSpots === 0 || aiCount >= 5;
+  waitingLeaveRoomButton.disabled = !socketConnected;
   modalBackdrop.hidden = false;
   setLobbyError("");
 }
 
-function showNotice({ eyebrow, title, copy, button, action }) {
+function showNotice({ eyebrow, title, copy, button, action, playAgain = false }) {
   modalEyebrow.textContent = eyebrow;
   modalTitle.textContent = title;
   modalCopy.textContent = copy;
   lobbyActions.hidden = true;
+  publicRoomsPanel.hidden = true;
   roomSettings.hidden = true;
   roomCodeCard.hidden = true;
+  noticeActions.hidden = false;
+  playAgainButton.hidden = !playAgain;
+  playAgainButton.disabled = false;
   modalButton.innerHTML = `${button} <span aria-hidden="true">→</span>`;
   modalButton.hidden = false;
   modalAction = action;
@@ -537,9 +565,63 @@ function updateTurnCountdown() {
 
 function updateLobbyControls() {
   createRoomButton.disabled = !socketConnected;
+  publicRoomsButton.disabled = !socketConnected;
+  refreshPublicRoomsButton.disabled = !socketConnected;
   confirmCreateRoomButton.disabled = !socketConnected;
   watchAiRoundButton.disabled = !socketConnected;
   joinRoomForm.querySelector("button[type='submit']").disabled = !socketConnected;
+}
+
+function renderPublicRooms(rooms) {
+  publicRoomList.replaceChildren();
+  if (!rooms.length) {
+    const empty = document.createElement("li");
+    empty.className = "public-room-empty";
+    empty.textContent = "No public rooms are waiting for players.";
+    publicRoomList.append(empty);
+    return;
+  }
+
+  for (const room of rooms) {
+    const item = document.createElement("li");
+    const details = document.createElement("span");
+    const code = document.createElement("strong");
+    const count = document.createElement("span");
+    const joinButton = document.createElement("button");
+    details.className = "public-room-details";
+    code.textContent = room.roomCode;
+    count.textContent = `${room.playerCount}/${room.maxPlayers} players`;
+    joinButton.type = "button";
+    joinButton.className = "secondary-button";
+    joinButton.textContent = "Join";
+    joinButton.setAttribute("aria-label", `Join room ${room.roomCode}`);
+    joinButton.disabled = !socketConnected;
+    joinButton.addEventListener("click", () => joinRoom(room.roomCode));
+    details.append(code, count);
+    item.append(details, joinButton);
+    publicRoomList.append(item);
+  }
+}
+
+async function showPublicRooms() {
+  modalEyebrow.textContent = "JOIN A GAME";
+  modalTitle.textContent = "Public rooms.";
+  modalCopy.textContent = "Join a room that is waiting for players.";
+  lobbyActions.hidden = true;
+  publicRoomsPanel.hidden = false;
+  roomSettings.hidden = true;
+  roomCodeCard.hidden = true;
+  noticeActions.hidden = true;
+  modalButton.hidden = true;
+  playAgainButton.hidden = true;
+  modalBackdrop.hidden = false;
+  setLobbyError("");
+  try {
+    const result = await sendRequest("listPublicRooms");
+    renderPublicRooms(result.rooms);
+  } catch (error) {
+    setLobbyError(error.message);
+  }
 }
 
 function getPlayerName() {
@@ -653,11 +735,17 @@ function receiveMessage(event) {
             : `The draw pile and all hands are empty. No team made ${gameState.targetSequences === 1 ? "a sequence" : "two sequences"}.`,
           button: "Back to rooms",
           action: leaveRoom,
+          playAgain: playerSeat !== null,
         });
       } else {
         hideModal();
       }
     }
+    return;
+  }
+
+  if (message.type === "publicRooms") {
+    renderPublicRooms(message.rooms);
     return;
   }
 
@@ -748,6 +836,7 @@ async function createRoom({ spectator = false } = {}) {
           ? Number(teamCountInput.value) * Number(playersPerTeamInput.value)
           : Number(aiPlayerCountInput.value),
         spectator,
+        isPublic: publicRoomInput.checked && !spectator,
         countdownEnabled: countdownEnabledInput.checked,
         countdownSeconds: Number(countdownSecondsInput.value),
       },
@@ -760,6 +849,28 @@ async function createRoom({ spectator = false } = {}) {
     setLobbyError(error.message);
   } finally {
     updateLobbyControls();
+  }
+}
+
+async function addAiPlayerToRoom() {
+  addAiPlayerButton.disabled = true;
+  setLobbyError("");
+  try {
+    await sendRequest("addAiPlayer");
+  } catch (error) {
+    setLobbyError(error.message);
+    addAiPlayerButton.disabled = false;
+  }
+}
+
+async function startNewGame() {
+  playAgainButton.disabled = true;
+  setLobbyError("");
+  try {
+    await sendRequest("playAgain");
+  } catch (error) {
+    setLobbyError(error.message);
+    playAgainButton.disabled = false;
   }
 }
 
@@ -867,8 +978,14 @@ async function leaveRoom() {
 }
 
 createRoomButton.addEventListener("click", openRoomSettings);
+publicRoomsButton.addEventListener("click", showPublicRooms);
+refreshPublicRoomsButton.addEventListener("click", showPublicRooms);
+publicRoomsBackButton.addEventListener("click", showLobby);
 confirmCreateRoomButton.addEventListener("click", createRoom);
 watchAiRoundButton.addEventListener("click", () => createRoom({ spectator: true }));
+addAiPlayerButton.addEventListener("click", addAiPlayerToRoom);
+waitingLeaveRoomButton.addEventListener("click", leaveRoom);
+playAgainButton.addEventListener("click", startNewGame);
 settingsBackButton.addEventListener("click", showLobby);
 teamCountInput.addEventListener("change", updateAiPlayerOptions);
 playersPerTeamInput.addEventListener("change", updateAiPlayerOptions);

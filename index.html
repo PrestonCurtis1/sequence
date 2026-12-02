@@ -105,7 +105,10 @@
             <label for="player-name-input">Your name</label>
             <input id="player-name-input" class="player-name-input" name="playerName" type="text" autocomplete="nickname" maxlength="20" placeholder="Enter your name" required />
           </div>
-          <button class="primary-button" id="create-room-button" type="button">Create a room <span aria-hidden="true">→</span></button>
+          <div class="room-entry-actions">
+            <button class="primary-button" id="create-room-button" type="button">Create a room <span aria-hidden="true">→</span></button>
+            <button class="secondary-button" id="public-rooms-button" type="button">View public rooms</button>
+          </div>
           <button class="secondary-button" id="lobby-preferences-button" type="button">Preferences</button>
           <form class="join-room-form" id="join-room-form">
             <label for="room-code-input">Already have a room code?</label>
@@ -114,6 +117,14 @@
               <button class="secondary-button" type="submit">Join</button>
             </div>
           </form>
+        </div>
+        <div class="public-rooms-panel" id="public-rooms-panel" hidden>
+          <div class="public-rooms-heading">
+            <strong>Public rooms</strong>
+            <button class="secondary-button" id="refresh-public-rooms-button" type="button">Refresh</button>
+          </div>
+          <ul class="public-room-list" id="public-room-list"></ul>
+          <button class="secondary-button" id="public-rooms-back-button" type="button">Back</button>
         </div>
         <div class="room-settings" id="room-settings" hidden>
           <label for="team-count-input">Number of teams</label>
@@ -144,6 +155,12 @@
           </button>
           <p class="ai-player-note">This fills every seat with AI players while you spectate.</p>
 
+          <label class="public-room-toggle" for="public-room-input">
+            <input id="public-room-input" type="checkbox" />
+            Make this room public
+          </label>
+          <p class="ai-player-note">Public rooms appear in the lobby room list.</p>
+
           <label class="countdown-toggle" for="countdown-enabled-input">
             <input id="countdown-enabled-input" type="checkbox" />
             Enable a turn countdown
@@ -172,9 +189,16 @@
           </div>
           <p id="room-wait-message">Waiting for three more players to join.</p>
           <ol class="room-player-list" id="room-player-list"></ol>
+          <div class="waiting-room-actions">
+            <button class="secondary-button" id="add-ai-player-button" type="button">Add an AI player</button>
+            <button class="secondary-button" id="waiting-leave-room-button" type="button">Leave room</button>
+          </div>
         </div>
         <p class="lobby-error" id="lobby-error" role="alert" hidden></p>
-        <button class="primary-button" id="modal-button" type="button" hidden></button>
+        <div class="notice-actions" id="notice-actions" hidden>
+          <button class="secondary-button" id="play-again-button" type="button" hidden>Play again</button>
+          <button class="primary-button" id="modal-button" type="button" hidden></button>
+        </div>
       </section>
     </div>
 
