@@ -9,6 +9,7 @@ import {
   getClientState,
   getSequenceCount,
   playCard,
+  replacePlayerWithAi,
   skipTurn,
 } from "../game.js";
 
@@ -126,6 +127,35 @@ test("adds AI players to room seats without starting until the room is full", ()
   addPlayer(game, "Sam");
   addPlayer(game, "Riley");
   assert.equal(game.status, "playing");
+});
+
+test("replaces a waiting human with an AI without opening their seat", () => {
+  const game = createGame({ playersPerTeam: 2 });
+  addPlayer(game, "Alex");
+  addPlayer(game, "Sam");
+  addPlayer(game, "Riley");
+
+  replacePlayerWithAi(game, 1);
+
+  assert.equal(game.players[1].name, "AI 1");
+  assert.equal(game.players[1].team, 1);
+  assert.equal(game.players[1].isAi, true);
+  assert.equal(game.players.filter(Boolean).length, 3);
+  addPlayer(game, "Jordan");
+  assert.equal(game.status, "playing");
+});
+
+test("replacing an active player keeps their seat, hand, and turn", () => {
+  const { game } = startFourPlayerGame();
+  const hand = game.hands[1];
+  game.currentPlayer = 1;
+
+  replacePlayerWithAi(game, 1);
+
+  assert.equal(game.players[1].isAi, true);
+  assert.equal(game.players[1].team, 1);
+  assert.equal(game.currentPlayer, 1);
+  assert.equal(game.hands[1], hand);
 });
 
 test("AI chooses and plays a legal move on its turn", () => {

@@ -520,7 +520,16 @@ function showWaitingRoom() {
   setLobbyError("");
 }
 
-function showNotice({ eyebrow, title, copy, button, action, playAgain = false }) {
+function showNotice({
+  eyebrow,
+  title,
+  copy,
+  button,
+  action,
+  playAgain = false,
+  playAgainLabel = "Play again",
+  playAgainDisabled = false,
+}) {
   modalEyebrow.textContent = eyebrow;
   modalTitle.textContent = title;
   modalCopy.textContent = copy;
@@ -530,7 +539,8 @@ function showNotice({ eyebrow, title, copy, button, action, playAgain = false })
   roomCodeCard.hidden = true;
   noticeActions.hidden = false;
   playAgainButton.hidden = !playAgain;
-  playAgainButton.disabled = false;
+  playAgainButton.textContent = playAgainLabel;
+  playAgainButton.disabled = playAgainDisabled;
   modalButton.innerHTML = `${button} <span aria-hidden="true">→</span>`;
   modalButton.hidden = false;
   modalAction = action;
@@ -727,15 +737,30 @@ function receiveMessage(event) {
       }
       if (gameState.status === "finished") {
         const hasWinner = gameState.winnerTeam !== null;
+        const humanPlayerCount = gameState.players.filter(
+          (player) => player && !player.isAi,
+        ).length;
+        const readyCount = gameState.players.filter(
+          (player, seat) => player && !player.isAi && gameState.rematchReady?.[seat],
+        ).length;
+        const alreadyReady =
+          playerSeat !== null && Boolean(gameState.rematchReady?.[playerSeat]);
+        const rematchCopy = humanPlayerCount
+          ? `${readyCount} of ${humanPlayerCount} players are ready. Each player must choose Play again to start another game.`
+          : "This room has no human players to ready a rematch.";
         showNotice({
           eyebrow: hasWinner ? "SEQUENCE!" : "GAME OVER",
           title: hasWinner ? `${TEAMS[gameState.winnerTeam].name} wins!` : "No cards left",
-          copy: hasWinner
+          copy: `${hasWinner
             ? `${gameState.targetSequences} ${gameState.targetSequences === 1 ? "sequence" : "sequences"} of five. Nicely played, team.`
-            : `The draw pile and all hands are empty. No team made ${gameState.targetSequences === 1 ? "a sequence" : "two sequences"}.`,
+            : `The draw pile and all hands are empty. No team made ${gameState.targetSequences === 1 ? "a sequence" : "two sequences"}.`} ${rematchCopy}`,
           button: "Back to rooms",
           action: leaveRoom,
           playAgain: playerSeat !== null,
+          playAgainLabel: alreadyReady
+            ? `Ready (${readyCount}/${humanPlayerCount})`
+            : `Play again (${readyCount}/${humanPlayerCount})`,
+          playAgainDisabled: alreadyReady,
         });
       } else {
         hideModal();
@@ -867,7 +892,7 @@ async function startNewGame() {
   playAgainButton.disabled = true;
   setLobbyError("");
   try {
-    await sendRequest("playAgain");
+    await sendRequest("readyForRematch");
   } catch (error) {
     setLobbyError(error.message);
     playAgainButton.disabled = false;
