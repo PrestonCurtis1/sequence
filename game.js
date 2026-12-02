@@ -124,6 +124,22 @@ export function addAiPlayer(game) {
   return addSeatPlayer(game, `AI ${aiCount + 1}`, true);
 }
 
+export function replacePlayerWithAi(game, seat) {
+  const player = game.players[seat];
+  if (!player || player.isAi) {
+    throw new Error("This seat does not contain a human player.");
+  }
+  const aiCount = game.players.filter((candidate) => candidate?.isAi).length;
+  game.players[seat] = {
+    name: `AI ${aiCount + 1}`,
+    seat,
+    team: player.team,
+    connected: false,
+    isAi: true,
+  };
+  if (game.status === "waiting" && game.players.every(Boolean)) startGame(game);
+}
+
 function addSeatPlayer(game, name, isAi) {
   if (game.status !== "waiting") throw new Error("This game has already started.");
   const seat = game.players.findIndex((player) => player === null);

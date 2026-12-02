@@ -12,6 +12,7 @@ import {
   discardDeadCard,
   getClientState,
   playCard,
+  replacePlayerWithAi,
   skipTurn,
 } from "./game.js";
 
@@ -84,6 +85,7 @@ function broadcastRoom(room) {
         roomCode: room.code,
         state: {
           ...getClientState(room.game, seat),
+          rematchReady: room.rematchReady,
           turnDeadline: room.turnDeadline,
           skippedSeat: room.skippedSeat,
         },
@@ -97,6 +99,7 @@ function broadcastRoom(room) {
         roomCode: room.code,
         state: {
           ...getClientState(room.game, null),
+          rematchReady: room.rematchReady,
           turnDeadline: room.turnDeadline,
           skippedSeat: room.skippedSeat,
         },
@@ -254,6 +257,7 @@ function createRoom(socket, nameInput, settingsInput) {
     code,
     game,
     isPublic: settings.isPublic,
+    rematchReady: game.players.map((player) => Boolean(player?.isAi)),
     tokens: Array(game.playerCount).fill(null),
     connections: Array(game.playerCount).fill(null),
     lastActivity: Date.now(),
@@ -326,6 +330,7 @@ function joinRoom(socket, codeInput, nameInput) {
   const seat = addPlayer(room.game, name);
   const token = createPlayerToken();
   room.tokens[seat] = token;
+  room.rematchReady[seat] = false;
   attachPlayer(socket, room, seat);
   return { data: { roomCode: code, playerToken: token, seat }, room };
 }
@@ -338,15 +343,12 @@ function addAiToRoom(socket) {
   if (room.game.players.filter((player) => player?.isAi).length >= 5) {
     throw new Error("A room can have no more than five AI players.");
   }
-  addAiPlayer(room.game);
+  const seat = addAiPlayer(room.game);
+  room.rematchReady[seat] = true;
   return { data: {}, room };
 }
 
-function playAgain(socket) {
-  const room = getRoomForSocket(socket);
-  if (room.game.status !== "finished") {
-    throw new Error("Play again is available after the game is finished.");
-  }
+function startNewGame(room) {
   const previousGame = room.game;
   const game = createGame({
     teamCount: previousGame.teamCount,
@@ -361,8 +363,29 @@ function playAgain(socket) {
     player.connected = Boolean(room.connections[seat]);
   });
   room.game = game;
+  room.rematchReady = game.players.map((player) => Boolean(player.isAi));
   room.turnDeadline = null;
   room.skippedSeat = null;
+}
+
+function maybeStartNewGame(room) {
+  if (
+    room.game.status === "finished" &&
+    room.game.players.every(
+      (player, seat) => player.isAi || room.rematchReady[seat],
+    )
+  ) {
+    startNewGame(room);
+  }
+}
+
+function readyForRematch(socket) {
+  const room = getRoomForSocket(socket);
+  if (room.game.status !== "finished") {
+    throw new Error("Play again is available after the game is finished.");
+  }
+  room.rematchReady[socket.seat] = true;
+  maybeStartNewGame(room);
   return { data: {}, room };
 }
 
@@ -405,14 +428,12 @@ function leaveRoom(socket) {
   const room = getRoomForSocket(socket);
   const seat = socket.seat;
   room.connections[seat] = null;
-  room.game.players[seat].connected = false;
-  if (room.game.status === "waiting") {
-    room.game.players[seat] = null;
-    room.game.hands[seat] = null;
-    room.tokens[seat] = null;
-  }
+  room.tokens[seat] = null;
+  replacePlayerWithAi(room.game, seat);
+  room.rematchReady[seat] = true;
   socket.roomCode = null;
   socket.seat = null;
+  maybeStartNewGame(room);
   return { data: {}, room };
 }
 
@@ -448,8 +469,8 @@ function handleRequest(socket, request) {
       return { data: { rooms: getPublicRooms() } };
     case "addAiPlayer":
       return addAiToRoom(socket);
-    case "playAgain":
-      return playAgain(socket);
+    case "readyForRematch":
+      return readyForRematch(socket);
     case "leaveRoom":
       return leaveRoom(socket);
     case "playCard":
